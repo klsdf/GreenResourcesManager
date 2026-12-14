@@ -35,6 +35,7 @@ const fs = require('fs')
 const path = require('path')
 const { spawn } = require('child_process')
 const { MAX_BACKUP_FILES } = require('./constants')
+const { shrinkCoverImage } = require('./cover-image')
 
 /**
  * 写入 JSON 文件（带原子性写入和备份机制）
@@ -989,11 +990,25 @@ async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, res
     
     // 构建目标文件路径（使用资源 ID + 时间戳 + 扩展名）
     const timestamp = Date.now()
-    const targetFileName = `${resourceId}_${timestamp}${ext}`
-    const targetFilePath = path.join(coverDir, targetFileName)
+    let targetFileName = `${resourceId}_${timestamp}${ext}`
+    let targetFilePath = path.join(coverDir, targetFileName)
 
-    // 复制文件
-    fs.copyFileSync(sourceImagePath, targetFilePath)
+    // 封面只用来显示，先缩到最长边 720。缩不动时（gif、ico、本来就小）保留原文件
+    let shrunk = null
+    try {
+      shrunk = shrinkCoverImage(fs.readFileSync(sourceImagePath), { sourcePath: sourceImagePath })
+    } catch (error) {
+      console.warn('读取封面源文件失败，改为直接复制:', error.message)
+    }
+
+    if (shrunk) {
+      targetFileName = `${resourceId}_${timestamp}${shrunk.ext}`
+      targetFilePath = path.join(coverDir, targetFileName)
+      fs.writeFileSync(targetFilePath, shrunk.buffer)
+    } else {
+      // 复制文件
+      fs.copyFileSync(sourceImagePath, targetFilePath)
+    }
 
     // 验证复制是否成功
     if (!fs.existsSync(targetFilePath)) {
@@ -1040,18 +1055,24 @@ async function saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resource
       fs.mkdirSync(coverDir, { recursive: true })
     }
 
-    // 构建目标文件路径
-    const timestamp = Date.now()
-    const targetFileName = `${resourceId}_${timestamp}${ext}`
-    const targetFilePath = path.join(coverDir, targetFileName)
-
-    // 提取 base64 数据并保存
+    // 提取 base64 数据，先缩放再决定扩展名
     const base64Data = dataUrl.split(',')[1]
     if (!base64Data) {
       return { success: false, error: '无效的 dataURL 格式' }
     }
 
-    const buffer = Buffer.from(base64Data, 'base64')
+    let buffer = Buffer.from(base64Data, 'base64')
+    const shrunk = shrinkCoverImage(buffer, { sourcePath: `cover${ext}` })
+    if (shrunk) {
+      buffer = shrunk.buffer
+      ext = shrunk.ext
+    }
+
+    // 构建目标文件路径
+    const timestamp = Date.now()
+    const targetFileName = `${resourceId}_${timestamp}${ext}`
+    const targetFilePath = path.join(coverDir, targetFileName)
+
     fs.writeFileSync(targetFilePath, buffer)
 
     // 验证保存是否成功
