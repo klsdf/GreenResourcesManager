@@ -648,8 +648,8 @@ function whichExecutable(name) {
 function buildTestArgs(tool, archivePath, password) {
   if (tool.kind === '7z') {
     // -bsp1 把百分比写到输出里，密码本逐个试的时候也能看到进度
-    const args = ['t', '-y', '-sccUTF-8', '-bsp1', archivePath]
-    if (password) args.splice(1, 0, `-p${password}`)
+    // 头加密的 7z 不带 -p 时会在 stdin 上等用户输入，进程一直挂着。不输入密码时也要写一个空的 -p
+    const args = ['t', '-y', '-sccUTF-8', '-bsp1', password ? `-p${password}` : '-p', archivePath]
     return args
   }
   const args = ['t', password ? `-p${password}` : '-p-', archivePath]
@@ -668,8 +668,8 @@ function buildTestArgs(tool, archivePath, password) {
 function buildExtractArgs(tool, archivePath, outputDir, password) {
   if (tool.kind === '7z') {
     // -bsp1 输出百分比，-bb1 输出当前文件，进度窗才有东西可动
-    const args = ['x', archivePath, `-o${outputDir}`, '-y', '-sccUTF-8', '-bsp1', '-bb1']
-    if (password) args.push(`-p${password}`)
+    // 和试密码一样，没有密码时也给空 -p，避免 7-Zip 转过头加密包时卡在输入密码
+    const args = ['x', archivePath, `-o${outputDir}`, '-y', '-sccUTF-8', '-bsp1', '-bb1', password ? `-p${password}` : '-p']
     return args
   }
   const args = ['x', '-o+', password ? `-p${password}` : '-p-', archivePath, `${outputDir}\\`]
@@ -693,7 +693,9 @@ function runTool(tool, args, options = {}) {
     const child = spawn(tool.command, args, {
       cwd: path.dirname(tool.command),
       windowsHide: true,
-      shell: false
+      shell: false,
+      // stdin 不给管道：工具想弹密码提示也读不到输入，只会立刻失败，不会把进程挂死
+      stdio: ['ignore', 'pipe', 'pipe']
     })
     currentChild = child
     let output = ''
