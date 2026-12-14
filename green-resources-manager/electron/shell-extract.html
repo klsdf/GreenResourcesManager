@@ -142,6 +142,7 @@
     }
     .actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       justify-content: flex-end;
     }
@@ -155,6 +156,14 @@
     button.primary {
       background: #0f766e;
       color: white;
+    }
+    button.danger {
+      background: #b42318;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
     }
     button.secondary {
       background: white;
@@ -180,6 +189,7 @@
   <pre class="error-log" id="errorLog" hidden></pre>
   <div class="actions">
     <button class="secondary" id="copy" type="button" hidden>复制错误</button>
+    <button class="danger" id="delete" type="button" hidden>删除压缩包</button>
     <button class="secondary" id="main" type="button">打开主界面</button>
     <button class="primary" id="folder" type="button" hidden>打开文件夹</button>
     <button class="secondary" id="close" type="button">关闭</button>
@@ -196,8 +206,11 @@
     const errorLog = document.getElementById('errorLog')
     const copyButton = document.getElementById('copy')
     const folderButton = document.getElementById('folder')
+    const deleteButton = document.getElementById('delete')
     let outputDir = ''
     let errorText = ''
+    let archivePath = ''
+    let archiveDeleted = false
 
     window.shellExtract.onUpdate((state) => {
       file.textContent = state.fileName || ''
@@ -247,10 +260,36 @@
       }
 
       folderButton.hidden = state.status !== 'success' || !outputDir
+      archivePath = state.archivePath || ''
+      archiveDeleted = state.archiveDeleted === true
+      const canDelete = state.status === 'success' && state.archivePath && !archiveDeleted
+      deleteButton.hidden = !canDelete
+      deleteButton.disabled = false
+      if (!archiveDeleted) deleteButton.textContent = '删除压缩包'
     })
 
     folderButton.addEventListener('click', () => {
       if (outputDir) window.shellExtract.openFolder(outputDir)
+    })
+    deleteButton.addEventListener('click', async () => {
+      if (archiveDeleted || deleteButton.disabled) return
+      const confirmed = window.confirm('确定删除这套压缩包吗？分卷会一起删掉，删除后不能恢复。解压出来的文件夹会留下。')
+      if (!confirmed) return
+      deleteButton.disabled = true
+      deleteButton.textContent = '正在删除…'
+      const result = await window.shellExtract.deleteArchive(archivePath)
+      if (!result || !result.success) {
+        deleteButton.disabled = false
+        deleteButton.textContent = '删除压缩包'
+        message.textContent = (result && result.error) || '删除失败'
+        return
+      }
+      if (result.error) {
+        deleteButton.disabled = false
+        deleteButton.textContent = '删除压缩包'
+        message.textContent = result.message || '还有压缩包没删掉'
+        detail.textContent = result.error
+      }
     })
     copyButton.addEventListener('click', async () => {
       if (!errorText) return

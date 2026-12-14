@@ -257,6 +257,18 @@ function registerTabHandlers(ipcMain, mainWindow, isDev) {
     }
   })
 
+  // 主页底部播放条的高度。没显示时是 0，标签页才能盖住窗口底边。
+  ipcMain.handle('tab-set-audio-player-height', async (event, height) => {
+    try {
+      const tabManager = getTabManager(mainWindow, isDev)
+      tabManager.setAudioPlayerHeight(height)
+      return { success: true }
+    } catch (error) {
+      console.error('更新播放条高度失败:', error)
+      return { success: false, error: error.message }
+    }
+  })
+
   // 导航标签页
   ipcMain.handle('tab-navigate', async (event, { tabId, url }) => {
     try {

@@ -16,7 +16,8 @@ class TabManager {
     this.activeTabId = null
     this.sidebarWidth = 0 // 标签页覆盖整个窗口，不需要预留侧边栏宽度
     this.headerHeight = 0 // 标签页从窗口顶部开始
-    this.audioPlayerHeight = 80 // 底部音频播放器高度
+    // 只有底部播放条真的出现时才留高度。写死 80 时，没在播音乐也会空出一条，主页从缝里露出来。
+    this.audioPlayerHeight = 0
     this.tabBarHeight = 40 // 标签栏高度
     /** 标签页 BrowserView 与主窗口加载同一份 preload，内部页面才能调用 IPC */
     this.preloadPath = resolveMainPreloadPath()
@@ -380,16 +381,29 @@ class TabManager {
       return
     }
 
-    const bounds = this.mainWindow.getBounds()
-    
+    // 用内容区尺寸，不要用含标题栏的窗口外框。外框更高，标签页会按错高度，底边对不齐。
+    const content = this.mainWindow.getContentBounds()
+    const audioHeight = Math.max(0, this.audioPlayerHeight || 0)
     const viewBounds = {
       x: 0, // 从窗口最左侧开始
       y: this.tabBarHeight, // 从标签栏下方开始
-      width: bounds.width, // 覆盖整个窗口宽度
-      height: bounds.height - this.tabBarHeight - this.audioPlayerHeight // 减去标签栏和音频播放器高度
+      width: content.width, // 覆盖整个内容区宽度
+      height: Math.max(0, content.height - this.tabBarHeight - audioHeight)
     }
 
     tabInfo.view.setBounds(viewBounds)
+  }
+
+  /**
+   * 设置底部播放条占用的高度，并立刻重排当前标签页。
+   * 播放条收起或不存在时必须传 0，标签页才能铺到窗口底边，主页不会从下面露出来。
+   * @param {number} height 播放条高度，单位是像素
+   */
+  setAudioPlayerHeight(height) {
+    const next = Math.max(0, Math.round(Number(height) || 0))
+    if (next === this.audioPlayerHeight) return
+    this.audioPlayerHeight = next
+    this.updateAllTabBounds()
   }
 
   /**

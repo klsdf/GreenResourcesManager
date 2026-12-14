@@ -5,28 +5,19 @@
 import { type Ref } from 'vue'
 import notify from '../utils/NotificationService'
 import confirmService from '../utils/ConfirmService'
+import { archiveDisplayName, isArchiveName } from '../../electron/utils/archive-volumes.js'
 
 /**
- * 压缩包文件扩展名列表
- */
-const ARCHIVE_EXTENSIONS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.bz2', '.tar.bz2', '.xz', '.tar.xz']
-
-/**
- * 检查文件是否为压缩包
+ * 检查文件是否为压缩包。
+ * 分卷也算，例如 .z001、.7z.001、.part2.rar。点其中任意一卷都可以解。
  * @param filePath - 文件路径或文件名
  * @returns 是否为压缩包
  */
 export function isArchiveFile(filePath: string | null | undefined): boolean {
-  if (!filePath) {
+  if (!filePath || typeof filePath !== 'string') {
     return false
   }
-  
-  if (typeof filePath !== 'string') {
-    return false
-  }
-  
-  const fileName = filePath.toLowerCase()
-  return ARCHIVE_EXTENSIONS.some(ext => fileName.endsWith(ext))
+  return isArchiveName(filePath)
 }
 
 /**
@@ -592,17 +583,9 @@ export function useArchive(options: ArchiveOptions) {
       const lastSeparator = Math.max(lastBackslash, lastSlash)
       const archiveDir = lastSeparator >= 0 ? archivePath.substring(0, lastSeparator) : archivePath
       
-      // 获取压缩包文件名（不含扩展名）
+      // 获取压缩包文件名（不含扩展名）。分卷用套装名，避免解到 game.z001 这种文件夹。
       const fileName = lastSeparator >= 0 ? archivePath.substring(lastSeparator + 1) : archivePath
-      // 移除扩展名（支持多种压缩格式，按长度从长到短排序，优先匹配长扩展名如 .tar.gz）
-      const archiveExtensions = ['.tar.gz', '.tar.bz2', '.tar.xz', '.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz']
-      let fileNameWithoutExt = fileName
-      for (const ext of archiveExtensions) {
-        if (fileNameWithoutExt.toLowerCase().endsWith(ext.toLowerCase())) {
-          fileNameWithoutExt = fileNameWithoutExt.substring(0, fileNameWithoutExt.length - ext.length)
-          break
-        }
-      }
+      const fileNameWithoutExt = archiveDisplayName(fileName)
       
       // 创建子文件夹路径（Windows 使用反斜杠）
       const pathSeparator = archivePath.includes('\\') ? '\\' : '/'

@@ -269,7 +269,7 @@
       </template>
       
       <!-- 全局音频播放器 -->
-      <GlobalAudioPlayer @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" />
+      <GlobalAudioPlayer @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" @bar-height="onAudioPlayerHeight" />
     </main>
 
     <!-- 当前资源页的配置。和设置里的页面编辑是同一个窗口，只是从这一页直接打开。 -->
@@ -1495,6 +1495,17 @@ export default {
     onAudioStarted(audio) {
       console.log('🎵 全局音频播放器开始播放:', audio.name)
       // 可以在这里添加额外的逻辑，比如显示通知等
+    },
+    /**
+     * 播放条高度变化时通知主进程。
+     * 标签页是盖在主页上的一层，只有知道播放条的真实高度，才不会在底下空出一条主页。
+     * @param {number} height 播放条高度，没有播放条时为 0
+     */
+    onAudioPlayerHeight(height) {
+      const api = window.electronAPI
+      if (api && typeof api.tabSetAudioPlayerHeight === 'function') {
+        api.tabSetAudioPlayerHeight(height)
+      }
     },
     onPlaylistEnded() {
       console.log('🏁 播放列表播放完毕')

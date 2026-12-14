@@ -28,6 +28,7 @@ const { Notification } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { normalizeWebUrl, openInDefaultBrowser } = require('../utils/open-browser-url')
+const { resolveExtractPath } = require('../utils/archive-volumes')
 
 /**
  * zip、7z 不能交给 UnRAR。它读不了这些格式，退出码 10 会被误判成密码错误。
@@ -670,6 +671,16 @@ $results | ConvertTo-Json -Depth 10
         return { success: false, error: '压缩包文件不存在' }
       }
 
+      /**
+       * 分卷先换成第一卷或带目录的 .zip。
+       * 直接拿 .z002 解，工具会以为这不是压缩包。
+       */
+      const resolvedArchivePath = resolveExtractPath(archivePath, (candidate) => fs.existsSync(candidate))
+      if (resolvedArchivePath !== archivePath) {
+        console.log('分卷压缩包，改为从这一卷解压:', resolvedArchivePath)
+        archivePath = resolvedArchivePath
+      }
+
       // 检查输出目录是否存在，不存在则创建
       if (!fs.existsSync(outputDir)) {
         fs.mkdirSync(outputDir, { recursive: true })
@@ -954,6 +965,13 @@ $results | ConvertTo-Json -Depth 10
       // 检查压缩包文件是否存在
       if (!fs.existsSync(archivePath)) {
         return { success: false, error: '压缩包文件不存在' }
+      }
+
+      /** 试密码也要打开第一卷，中间卷试出来的结果不能代表整套。 */
+      const resolvedArchivePath = resolveExtractPath(archivePath, (candidate) => fs.existsSync(candidate))
+      if (resolvedArchivePath !== archivePath) {
+        console.log('分卷压缩包，改为从这一卷测试密码:', resolvedArchivePath)
+        archivePath = resolvedArchivePath
       }
 
       // 检测 WinRAR

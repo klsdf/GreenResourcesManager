@@ -328,6 +328,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // 标签页管理
   tabCreate: (options) => ipcRenderer.invoke('tab-create', options),
+  // 底部播放条的实际高度。0 表示没有播放条，标签页铺满窗口。
+  tabSetAudioPlayerHeight: (height) => ipcRenderer.invoke('tab-set-audio-player-height', height),
   tabClose: (tabId) => ipcRenderer.invoke('tab-close', { tabId }),
   tabActivate: (tabId) => ipcRenderer.invoke('tab-activate', { tabId }),
   tabGetAll: () => ipcRenderer.invoke('tab-get-all'),

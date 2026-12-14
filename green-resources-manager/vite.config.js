@@ -3,8 +3,44 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
 
+/**
+ * 界面和主进程共用 electron/utils/archive-volumes.js。
+ * 主进程用 require，文件里只能写 module.exports，不能写 export，否则 Electron 直接语法错误。
+ * Vite 把项目里的 js 当成 ES 模块，认不出 module.exports，页面一进来就报 isArchiveName 不存在。
+ * 这里只改交给浏览器的那一份：把导出对象换成普通变量，再补上具名导出。磁盘上的文件仍给 Electron 用。
+ * @returns {import('vite').Plugin}
+ */
+function archiveVolumesEsm() {
+  return {
+    name: 'archive-volumes-esm',
+    transform(code, id) {
+      const filePath = id.split('?')[0].replace(/\\/g, '/')
+      if (!filePath.endsWith('/electron/utils/archive-volumes.js')) return null
+      const rewritten = code.replace('module.exports = {', 'const archiveVolumeExports = {')
+      if (rewritten === code) return null
+      return {
+        code: `${rewritten}
+export {
+  ARCHIVE_EXTENSIONS,
+  describeVolume,
+  isArchiveName,
+  archiveDisplayName,
+  archiveGroupKey,
+  resolveExtractPath,
+  isSameArchiveSet,
+  listArchivePartNames,
+  volumeMenuExtensions
+}
+export default archiveVolumeExports
+`,
+        map: null
+      }
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), archiveVolumesEsm()],
   resolve: {
     alias: {
       '@resources': resolve(__dirname, 'src/configs/resources')

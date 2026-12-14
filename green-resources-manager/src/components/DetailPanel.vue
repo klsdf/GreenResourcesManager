@@ -10,9 +10,15 @@
         >
           {{ (item?.isFavorite?.value ?? item?.isFavorite) ? '⭐' : '☆' }}
         </button>
+        <!-- 标题跟在收藏星右侧，关闭按钮单独靠右，避免长标题把关闭挤出顶栏。 -->
+        <h2 v-if="item" class="detail-title">
+          <span class="detail-title__name">{{ computedTitle }}</span>
+          <span class="resource-type-badge">{{ resourceTypeLabel }}</span>
+        </h2>
         <button class="detail-close" @click="close">✕</button>
       </div>
       <div class="detail-body" v-if="item">
+        <!-- 左列只放封面和评价。标题已经在顶栏，这里不再重复。 -->
         <div class="detail-left">
           <div class="detail-image">
             <img 
@@ -36,8 +42,6 @@
           >
             {{ $lt(appIconCoverLoading ? '正在读取图标' : '使用应用图标作为封面') }}
           </button>
-          
-          <!-- 玩家评价区域 -->
           <div class="detail-rating">
             <h4 class="rating-title">{{ $lt('玩家评价') }}</h4>
             <fun-rate
@@ -61,34 +65,23 @@
           </div>
         </div>
         <div class="detail-info">
-          <!-- 主标题（根据配置动态生成） -->
-          <h2 class="detail-title">
-            {{ computedTitle }}
-            <span class="resource-type-badge">{{ resourceTypeLabel }}</span>
-          </h2>
-          
-          <!-- 客观信息区（根据配置动态生成） -->
-          <template v-for="(info, index) in computedObjectiveInfo" :key="index">
-            <p 
-              v-if="info.value" 
-              :class="getObjectiveInfoClass(info.field)"
-              :title="info.value"
-            >
-              <span v-if="info.label" class="info-label">{{ $lt(info.label) }}：</span>{{ info.value }}
-            </p>
-          </template>
-          
+          <!-- 客观信息：资源本身的属性。页面上有的字段都列出，没填的也占一行。 -->
+          <section v-if="objectiveLines.length" class="detail-block">
+            <h4 class="detail-block__title">{{ $lt('客观信息') }}</h4>
+            <dl class="detail-facts">
+              <template v-for="line in objectiveLines" :key="line.key">
+                <dt>{{ $lt(line.label) }}</dt>
+                <dd :class="{ 'is-empty': line.empty }" :title="line.empty ? '' : line.value">
+                  {{ line.empty ? $lt('未填写') : line.value }}
+                </dd>
+              </template>
+            </dl>
+          </section>
+
           <!-- 描述信息 -->
           <div class="detail-description" v-if="item.description?.value ?? item.description">
             <h4 class="description-title">{{ descriptionTitle }}</h4>
             <p class="description-content">{{ item.description?.value ?? item.description }}</p>
-          </div>
-          
-          <!-- 这一页有、详情原布局没画出来的字段。空的不占位置 -->
-          <div class="detail-page-fields" v-if="pageOnlyFields.length">
-            <p v-for="line in pageOnlyFields" :key="line.key" class="page-field-line">
-              <span class="info-label">{{ $lt(line.label) }}：</span>{{ line.value }}
-            </p>
           </div>
 
           <!-- 标签信息 -->
@@ -103,40 +96,43 @@
             </div>
           </div>
           
-          <!-- 数据记录区（根据配置动态生成） -->
-          <div class="detail-stats" v-if="computedStats.length > 0">
-            <div 
-              v-for="stat in computedStats" 
-              :key="stat.label" 
-              class="stat-item"
-            >
-              <span class="stat-label">{{ $lt(stat.label) }}</span>
-              <span class="stat-value">{{ stat.value }}</span>
+          <!-- 浏览数据：时长、次数和时间，是打开之后才产生的记录。 -->
+          <section v-if="computedStats.length" class="detail-block">
+            <h4 class="detail-block__title">{{ $lt('浏览数据') }}</h4>
+            <div class="detail-stats">
+              <div 
+                v-for="stat in computedStats" 
+                :key="stat.label" 
+                class="stat-item"
+              >
+                <span class="stat-label">{{ $lt(stat.label) }}</span>
+                <span class="stat-value">{{ stat.value }}</span>
+              </div>
             </div>
-          </div>
-          
-          <!-- 操作按钮（根据配置动态生成） -->
-          <div class="detail-actions">
-            <button 
-              v-for="action in computedActions" 
-              :key="action.key"
-              :class="action.class"
-              @click="(e) => {
-                console.log('📋 [DetailPanel] 按钮被点击:', {
-                  actionKey: action.key,
-                  actionLabel: action.label,
-                  event: e,
-                  target: e.target,
-                  currentTarget: e.currentTarget,
-                  timestamp: new Date().toISOString()
-                })
-                handleAction(action.key)
-              }"
-            >
-              <span class="btn-icon">{{ action.icon }}</span>
-              {{ $lt(action.label) }}
-            </button>
-          </div>
+          </section>
+        </div>
+
+        <!-- 操作按钮横跨两列，六个按钮同一行。 -->
+        <div class="detail-actions">
+          <button 
+            v-for="action in computedActions" 
+            :key="action.key"
+            :class="action.class"
+            @click="(e) => {
+              console.log('📋 [DetailPanel] 按钮被点击:', {
+                actionKey: action.key,
+                actionLabel: action.label,
+                event: e,
+                target: e.target,
+                currentTarget: e.currentTarget,
+                timestamp: new Date().toISOString()
+              })
+              handleAction(action.key)
+            }"
+          >
+            <span class="btn-icon">{{ action.icon }}</span>
+            {{ $lt(action.label) }}
+          </button>
         </div>
       </div>
       
@@ -152,6 +148,7 @@
 import coverManager from '../utils/CoverManager.ts'
 import notify from '../utils/NotificationService.ts'
 import { playCompletionCelebration } from '../utils/completionCelebration.ts'
+import { isArchiveName } from '../../electron/utils/archive-volumes.js'
 
 export default {
   name: 'DetailPanel',
@@ -312,6 +309,46 @@ export default {
       }
       // 如果没有配置，使用默认的 name 字段
       return this.item.name?.value ?? this.item.name ?? ''
+    },
+    /**
+     * 客观信息行。
+     * 按页面字段的顺序把引擎、路径、发行商这些属性都列出来。
+     * 名字、简介、标签和封面另有位置。游玩时长这类记录不放在这里。
+     */
+    objectiveLines() {
+      if (!this.item) return []
+      const config = this.detailPanelConfig
+      /** 打开之后才产生的字段，留给浏览数据。总页数这类资源属性不在这里。 */
+      const subjective = new Set(
+        (config?.dataRecords || []).map(record => record?.field).filter(Boolean)
+      )
+      /** 已经在标题、简介、标签或封面上显示过的字段。 */
+      const hidden = new Set([
+        'name', 'description', 'tags', 'coverPath', 'cover', 'thumbnail', 'thumbnailPath',
+        'rating', 'comment', 'notes', 'id', 'resourceType', 'fingerprint'
+      ])
+      const infoByField = new Map()
+      for (const info of config?.objectiveInfo || []) {
+        if (info?.field) infoByField.set(info.field, info)
+      }
+      const ordered = []
+      const seen = new Set()
+      /**
+       * 按出现顺序收进一行。封面和已经归到别处的字段跳过。
+       * @param {string} key 字段名
+       * @param {string} label 显示名
+       * @param {string} editor 编辑器类型
+       */
+      const pushKey = (key, label, editor) => {
+        if (!key || seen.has(key) || hidden.has(key) || subjective.has(key)) return
+        if (editor === 'cover') return
+        seen.add(key)
+        ordered.push({ key, label, editor, info: infoByField.get(key) })
+      }
+      const defs = Array.isArray(this.pageFieldDefs) ? this.pageFieldDefs : []
+      for (const def of defs) pushKey(def?.key, def?.label, def?.editor)
+      for (const info of config?.objectiveInfo || []) pushKey(info.field, info.label, '')
+      return ordered.map(entry => this.formatObjectiveLine(entry))
     },
     /**
      * 这一页配置了、但详情原有版式没有画出的字段。
@@ -743,10 +780,9 @@ export default {
       }
     },
     isArchiveFile(filePath) {
-      if (!filePath) return false
-      const fileName = filePath.toLowerCase()
-      const archiveExtensions = ['.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.bz2', '.tar.bz2', '.xz', '.tar.xz']
-      return archiveExtensions.some(ext => fileName.endsWith(ext))
+      if (!filePath || typeof filePath !== 'string') return false
+      // 分卷不能直接运行，和 zip、rar 一样先提示解压。
+      return isArchiveName(filePath)
     },
     /**
      * 这种资源加载失败时该显示的默认图。
@@ -957,6 +993,44 @@ export default {
       return this.getFieldValue(field)
     },
     /**
+     * 把一个客观字段收成详情里的一行。
+     * 类字段优先，没有再看页面另存的字段。空着也保留这一行，避免发行商这类信息直接消失。
+     * @param {{ key: string, label: string, editor: string, info: object|undefined }} entry 字段定义
+     * @returns {{ key: string, label: string, value: string, empty: boolean }}
+     */
+    formatObjectiveLine(entry) {
+      const info = entry.info
+      /** 空字符串和空数组都当成还没填，才能继续找备用字段。 */
+      const isBlank = (candidate) => candidate === undefined || candidate === null || candidate === '' || (Array.isArray(candidate) && candidate.length === 0)
+      let value = this.getFieldValueFromItem(this.item, entry.key)
+      if (isBlank(value) && info?.fallbackFields) {
+        for (const fallback of info.fallbackFields) {
+          const next = this.getFieldValueFromItem(this.item, fallback)
+          if (!isBlank(next)) {
+            value = next
+            break
+          }
+        }
+      }
+      if (isBlank(value) && this.item?.retainedFields) {
+        const retained = this.item.retainedFields[entry.key]
+        if (!isBlank(retained)) value = retained
+      }
+      const label = info?.label || entry.label || entry.key
+      if (Array.isArray(value)) {
+        const text = value.filter(item => item != null && String(item).trim() !== '').join(info?.arrayJoin || '、')
+        return { key: entry.key, label, value: text, empty: text === '' }
+      }
+      if (entry.editor === 'yesno' || value === true || value === false) {
+        const yes = value === true || value === '是' || value === 'true'
+        return { key: entry.key, label, value: yes ? '是' : '否', empty: false }
+      }
+      if (value === undefined || value === null || value === '') {
+        return { key: entry.key, label, value: '', empty: true }
+      }
+      return { key: entry.key, label, value: String(value), empty: false }
+    },
+    /**
      * 应用格式化函数
      */
     applyFormatter(value, formatterName) {
@@ -1080,31 +1154,36 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgba(15, 18, 24, 0.62);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 2000;
+  padding: 24px;
 }
 
 .detail-content {
   background: var(--bg-secondary);
-  border-radius: 12px;
-  width: 800px;
-  max-width: 90vw;
-  max-height: 90vh;
-  overflow-y: auto;
-  overflow-x: hidden; /* 防止横向滚动 */
-  box-shadow: 0 20px 40px var(--shadow-medium);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  /* 面板加宽，让 16:9 大图有足够的横向面积。 */
+  width: min(1120px, 100%);
+  max-height: min(92vh, 100%);
+  overflow: auto;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
   transition: background-color 0.3s ease;
 }
 
 .detail-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 15px 20px;
+  gap: 10px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-secondary);
 }
 
 .detail-favorite {
@@ -1116,6 +1195,7 @@ export default {
   transition: all 0.3s ease;
   padding: 5px;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .detail-favorite:hover {
@@ -1134,6 +1214,9 @@ export default {
   cursor: pointer;
   color: var(--text-secondary);
   transition: color 0.3s ease;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 4px 6px;
 }
 
 .detail-close:hover {
@@ -1141,32 +1224,37 @@ export default {
 }
 
 .detail-body {
-  display: flex;
-  gap: 30px;
-  padding: 30px;
+  display: grid;
+  /* 左列封面按 16:9 放，右列只放文字和按钮。两列顶部对齐，互不撑高。 */
+  grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding: 20px 24px 26px;
 }
 
 .detail-left {
-  flex-shrink: 0;
-  width: 300px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
+  min-width: 0;
 }
 
 .detail-image {
   width: 100%;
-  height: 400px;
-  border-radius: 8px;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 8px 25px var(--shadow-medium);
   position: relative;
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-tertiary));
+  border: 1px solid var(--border-color);
 }
 
 .detail-image img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* 完整显示截图。竖向封面留在画面中间。 */
+  object-fit: contain;
 }
 
 .btn-app-icon-cover {
@@ -1220,27 +1308,30 @@ export default {
 }
 
 .detail-info {
-  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  min-width: 0; /* 防止 flex 子元素溢出 */
-  overflow-wrap: break-word; /* 允许在单词内部换行 */
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .detail-title {
+  flex: 1;
+  min-width: 0;
   color: var(--text-primary);
-  font-size: 2rem;
+  font-size: 1.35rem;
   font-weight: 700;
+  line-height: 1.3;
   margin: 0;
   transition: color 0.3s ease;
-  word-break: break-all;
-  overflow-wrap: break-word; /* 允许在单词内部换行 */
-  word-wrap: break-word; /* 兼容旧浏览器 */
-  max-width: 100%; /* 确保不超过容器宽度 */
   display: flex;
   align-items: center;
-  gap: var(--spacing-md);
+  gap: 10px;
+}
+
+.detail-title__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .resource-type-badge {
@@ -1259,15 +1350,16 @@ export default {
 .detail-author,
 .detail-developer {
   color: var(--text-secondary);
-  font-size: 1.1rem;
-  margin: 0 0 8px 0;
+  font-size: 0.95rem;
+  margin: 0;
   transition: color 0.3s ease;
 }
 
 .detail-info-item {
   color: var(--text-secondary);
-  font-size: 1rem;
-  margin: 0 0 8px 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  margin: 0;
   transition: color 0.3s ease;
 }
 
@@ -1278,8 +1370,8 @@ export default {
 
 .detail-publisher {
   color: var(--text-tertiary);
-  font-size: 1rem;
-  margin: 0 0 15px 0;
+  font-size: 0.95rem;
+  margin: 0;
   font-style: italic;
   transition: color 0.3s ease;
 }
@@ -1287,7 +1379,7 @@ export default {
 .detail-engine {
   color: var(--text-tertiary);
   font-size: 0.95rem;
-  margin: 0 0 15px 0;
+  margin: 0;
   transition: color 0.3s ease;
 }
 
@@ -1298,8 +1390,8 @@ export default {
 
 .detail-folder {
   color: var(--text-tertiary);
-  font-size: 0.9rem;
-  margin: 0 0 15px 0;
+  font-size: 0.85rem;
+  margin: 0;
   word-break: break-all; /* 允许在任意字符间换行 */
   overflow-wrap: break-word; /* 允许在单词内部换行 */
   word-wrap: break-word; /* 兼容旧浏览器 */
@@ -1307,6 +1399,51 @@ export default {
   transition: color 0.3s ease;
   white-space: normal; /* 确保允许换行 */
   max-width: 100%; /* 确保不超过容器宽度 */
+}
+
+.detail-block {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--bg-tertiary);
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+}
+
+.detail-block__title {
+  margin: 0 0 12px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.detail-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.detail-facts dt {
+  margin: 0;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.detail-facts dd {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.detail-facts dd.is-empty {
+  color: var(--text-tertiary);
+}
+
+.detail-block .detail-stats {
+  padding: 0;
+  background: transparent;
+  border: none;
 }
 
 .detail-page-fields {
@@ -1321,11 +1458,11 @@ export default {
 }
 
 .detail-description {
-  margin-bottom: 20px;
-  padding: 15px;
+  margin: 0;
+  padding: 14px 16px;
   background: var(--bg-tertiary);
-  border-radius: 8px;
-  border-left: 4px solid var(--accent-color);
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
   transition: background-color 0.3s ease;
 }
 
@@ -1340,18 +1477,21 @@ export default {
 .description-content {
   color: var(--text-secondary);
   font-size: 0.95rem;
-  line-height: 1.6;
+  line-height: 1.65;
   margin: 0;
   white-space: pre-wrap;
   transition: color 0.3s ease;
+  /* 简介再长也只在这块里滚，不再把整个详情撑得比窗口还高。 */
+  max-height: 240px;
+  overflow-y: auto;
 }
 
 .detail-tags {
-  margin-bottom: 20px;
-  padding: 15px;
+  margin: 0;
+  padding: 14px 16px;
   background: var(--bg-tertiary);
-  border-radius: 8px;
-  border-left: 4px solid var(--accent-color);
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
   transition: background-color 0.3s ease;
 }
 
@@ -1373,11 +1513,14 @@ export default {
 .detail-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 15px;
-  padding: 20px;
+  gap: 12px 18px;
+  padding: 14px 16px;
   background: var(--bg-tertiary);
-  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
   transition: background-color 0.3s ease;
+  margin: 0;
+  height: fit-content;
 }
 
 .stat-item {
@@ -1401,9 +1544,22 @@ export default {
 }
 
 .detail-actions {
+  grid-column: 1 / -1;
   display: flex;
-  gap: 15px;
-  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detail-actions > button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 6px;
+  justify-content: center;
+  border-radius: 10px;
+  text-align: center;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 
@@ -1606,10 +1762,10 @@ export default {
 
 .detail-rating {
   width: 100%;
-  padding: 15px;
+  padding: 14px 16px;
   background: var(--bg-tertiary);
-  border-radius: 8px;
-  border-left: 4px solid var(--accent-color);
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
   transition: background-color 0.3s ease;
 }
 
@@ -1710,33 +1866,24 @@ export default {
   padding: 20px;
 }
 
-/* 响应式设计 */
-@media (max-width: 768px) {
+/* 窄窗口时改成上下排，封面仍保持 16:9。 */
+@media (max-width: 860px) {
+  .detail-overlay {
+    padding: 12px;
+  }
+
   .detail-content {
-    width: 95vw;
-    margin: 20px;
+    max-height: 100%;
   }
-  
+
   .detail-body {
-    flex-direction: column;
-    gap: 20px;
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 16px;
   }
-  
-  .detail-left {
-    width: 100%;
-  }
-  
-  .detail-image {
-    width: 100%;
-    height: 250px;
-  }
-  
+
   .detail-stats {
     grid-template-columns: 1fr;
-  }
-  
-  .detail-actions {
-    flex-direction: column;
   }
 }
 </style>

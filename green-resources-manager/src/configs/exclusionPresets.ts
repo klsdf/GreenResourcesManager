@@ -70,6 +70,13 @@ export const EXCLUSION_CATEGORIES: ExclusionCategory[] = [
     defaultChecked: true
   },
   {
+    id: 'kirikiri',
+    label: 'Kirikiri 附带工具',
+    hint: '吉里吉里自带的引擎设置、启动器和文件损坏检查工具，不是游戏主程序',
+    patterns: ['エンジン設定', 'インサルトオーダーLauncher.exe', 'ファイル破損チェックツール.exe'],
+    defaultChecked: true
+  },
+  {
     id: 'tools',
     label: '配置与调试工具',
     hint: '设置工具和调试控制台，不包含游戏主程序',
@@ -88,14 +95,14 @@ export const EXCLUSION_CATEGORIES: ExclusionCategory[] = [
     label: 'NW.js 运行时',
     hint: 'RPG Maker MV/MZ 的 nw.exe。主程序如果就叫 nw.exe，请取消勾选',
     patterns: ['nw.exe', 'nwjs.exe'],
-    defaultChecked: false
+    defaultChecked: true
   },
   {
     id: 'java',
     label: 'Java 运行时',
     hint: 'java.exe、javaw.exe。用 Java 直接启动的游戏请取消勾选',
     patterns: ['java.exe', 'javaw.exe', 'javaws.exe'],
-    defaultChecked: false
+    defaultChecked: true
   }
 ]
 

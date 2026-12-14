@@ -225,15 +225,15 @@ export class Manga extends BaseResources {
 				field: 'resourcePath',
 				label: '漫画路径',
 				formatter: undefined
+			},
+			{
+				// 总页数是漫画本身的属性，不是读过之后才产生的记录。
+				field: 'pagesCount',
+				label: '总页数',
+				formatter: undefined
 			}
 		],
 		dataRecords: [
-			{
-				field: 'pagesCount',
-				label: '总页数',
-				formatter: undefined,
-				defaultValue: '0'
-			},
 			{
 				field: 'currentPage',
 				label: '当前页',

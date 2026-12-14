@@ -17,24 +17,37 @@
     <!-- 加载状态 -->
     <FunLoading v-if="isLoading" :text="$lt('正在加载筛选器...')" />
     
-    <!-- 动态筛选器列表 -->
+    <!--
+      条件和循环必须拆开。写在同一个节点上时，Vue 会生成不稳定的片段，
+      展开或刷新筛选时拆掉节点会读到空组件，报 Cannot read properties of null (reading 'exposed')。
+    -->
+    <template v-else-if="filters.length > 0">
     <div 
-      v-else-if="filters.length > 0"
       v-for="filter in filters" 
       :key="filter.key"
       class="filter-section"
+      :class="{ 'is-collapsed': isFilterCollapsed(filter.key) }"
     >
       <div class="filter-header">
-        <h3>{{ $lt(filter.title) }}</h3>
+        <button
+          type="button"
+          class="filter-header__toggle"
+          :aria-expanded="isFilterCollapsed(filter.key) ? 'false' : 'true'"
+          @click="toggleFilterCollapsed(filter.key)"
+        >
+          <span class="filter-header__chevron" :class="{ 'is-collapsed': isFilterCollapsed(filter.key) }" aria-hidden="true">▾</span>
+          <h3>{{ $lt(filter.title) }}</h3>
+          <span v-if="activeFilterCount(filter)" class="filter-header__badge">{{ activeFilterCount(filter) }}</span>
+        </button>
         <button 
           class="btn-clear-filter" 
-          @click="clearFilter(filter)" 
+          @click.stop="clearFilter(filter)" 
           v-if="(filter.selected && filter.selected.length > 0) || (filter.excluded && filter.excluded.length > 0)"
         >
           ✕ {{ $lt('清除筛选') }}
         </button>
       </div>
-      <div class="filter-list">
+      <div v-show="!isFilterCollapsed(filter.key)" class="filter-list">
         <div 
           v-for="item in filter.items" 
           :key="(item.filterKey || filter.key) + ':' + item.name"
@@ -56,6 +69,7 @@
         </div>
       </div>
     </div>
+    </template>
     
     <!-- 空状态 -->
     <div v-else class="empty-state">
@@ -109,8 +123,15 @@ export default {
   emits: ['filter-select', 'filter-exclude', 'filter-clear', 'search'],
   data() {
     return {
-      disguiseModeState: false, // 伪装模式状态
-      disguiseNameCache: {} // 伪装名称缓存
+      /** 当前是否处于伪装模式。为真时筛选项显示伪装后的名字。 */
+      disguiseModeState: false,
+      /** 已经查过的伪装名。键是原始名称，值是伪装后的名称。 */
+      disguiseNameCache: {},
+      /**
+       * 哪些筛选组是收起的。
+       * 键是筛选器 key，值为 true 表示这一组的选项藏起来了。
+       */
+      collapsedFilters: {}
     }
   },
   methods: {
@@ -122,6 +143,65 @@ export default {
     onSearchInput(event) {
       const value = event?.target?.value ?? ''
       this.$emit('search', value)
+    },
+    /**
+     * 这一组现在是不是收着。
+     * 没点过的组默认展开，避免第一次进来找不到选项。
+     * @param {string} key 筛选器 key
+     * @returns {boolean}
+     */
+    isFilterCollapsed(key) {
+      return this.collapsedFilters[key] === true
+    },
+    /**
+     * 点标题时展开或收起这一组。
+     * 收起状态记在本地，换到别的页面再回来仍保持上次的样子。
+     * @param {string} key 筛选器 key
+     */
+    toggleFilterCollapsed(key) {
+      const next = { ...this.collapsedFilters }
+      if (next[key]) {
+        delete next[key]
+      } else {
+        next[key] = true
+      }
+      this.collapsedFilters = next
+      this.writeCollapsedFilters(next)
+    },
+    /**
+     * 这一组里已经选中或排除的条数。
+     * 组收起之后仍显示在标题旁，避免忘了里面还有条件。
+     * @param {object} filter 当前这一组
+     * @returns {number}
+     */
+    activeFilterCount(filter) {
+      const selected = Array.isArray(filter.selected) ? filter.selected.length : 0
+      const excluded = Array.isArray(filter.excluded) ? filter.excluded.length : 0
+      return selected + excluded
+    },
+    /**
+     * 读出上次收起的筛选组。
+     * @returns {Record<string, boolean>}
+     */
+    readCollapsedFilters() {
+      try {
+        const raw = localStorage.getItem('grm-filter-collapsed')
+        const parsed = raw ? JSON.parse(raw) : {}
+        return parsed && typeof parsed === 'object' ? parsed : {}
+      } catch {
+        return {}
+      }
+    },
+    /**
+     * 把收起的筛选组写回去。写失败时这次打开仍然有效。
+     * @param {Record<string, boolean>} value 收起状态
+     */
+    writeCollapsedFilters(value) {
+      try {
+        localStorage.setItem('grm-filter-collapsed', JSON.stringify(value))
+      } catch {
+        // 浏览器拒绝写入时，只保留这一次的展开状态。
+      }
     },
     selectFilter(filterKey, itemName) {
       console.log('FilterSidebar selectFilter:', filterKey, itemName)
@@ -210,6 +290,7 @@ export default {
   mounted() {
     // 初始化伪装模式状态
     this.disguiseModeState = isDisguiseModeEnabled()
+    this.collapsedFilters = this.readCollapsedFilters()
     console.log('[FilterSidebar] mounted: 初始伪装模式状态:', this.disguiseModeState)
     
     // 监听 storage 事件以响应设置变化
@@ -291,19 +372,68 @@ export default {
   padding-top: 20px;
 }
 
+.filter-section.is-collapsed {
+  padding-bottom: 12px;
+}
+
 .filter-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 20px 10px 20px;
+  gap: 8px;
+  padding: 0 12px 10px 12px;
+}
+
+.filter-header__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.filter-header__toggle:hover {
+  background: var(--bg-tertiary);
+}
+
+.filter-header__chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 0.8rem;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.filter-header__chevron.is-collapsed {
+  transform: rotate(-90deg);
 }
 
 .filter-header h3 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 600;
   transition: color 0.3s ease;
+}
+
+.filter-header__badge {
+  flex-shrink: 0;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-color);
+  color: var(--text-on-accent, #fff);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .btn-clear-filter {

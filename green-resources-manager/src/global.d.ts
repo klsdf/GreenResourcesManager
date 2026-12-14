@@ -305,6 +305,8 @@ declare global {
        * external 为 true 时按外部网站打开：不注入应用权限，只接受 http 或 https。
        */
       tabCreate: (options?: { url?: string; title?: string; external?: boolean }) => Promise<{ success: boolean; tabId?: string; url?: string; error?: string }>
+      /** 告诉主进程底部播放条有多高。没有播放条时传 0，标签页才能铺到窗口底边。 */
+      tabSetAudioPlayerHeight: (height: number) => Promise<{ success: boolean; error?: string }>
       
       // 开机自启
       setAutoStart: (enabled: boolean) => Promise<{ success: boolean; enabled?: boolean; error?: string }>

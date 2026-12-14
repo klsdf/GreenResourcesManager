@@ -82,22 +82,38 @@
 
           <div v-if="importMode === 'file'" class="batch-import__field">
             <span class="batch-import__label">{{ $lt('搜索的文件类型') }}</span>
-            <span class="batch-import__hint">{{ $lt('勾选这次要搜索的扩展名，只搜这些文件。') }}</span>
-            <div class="batch-import__type-list">
-              <label
-                v-for="ext in availableExtensions"
-                :key="ext"
-                class="batch-import__type"
-                :class="{ 'batch-import__type--active': selectedExtensions.includes(ext) }"
-              >
-                <input
-                  v-model="selectedExtensions"
-                  type="checkbox"
-                  :value="ext"
-                  class="batch-import__checkbox"
-                />
-                <span>{{ formatExtension(ext) }}</span>
-              </label>
+            <span class="batch-import__hint">{{ $lt('勾选这次要搜索的扩展名，只搜这些文件。点分类名可以一次勾上或取消这一类。') }}</span>
+            <div class="batch-import__type-groups">
+              <div v-for="group in extensionGroups" :key="group.id" class="batch-import__type-group">
+                <label
+                  class="batch-import__type batch-import__type--master"
+                  :class="{ 'batch-import__type--active': isExtensionGroupChecked(group.extensions) }"
+                >
+                  <input
+                    type="checkbox"
+                    class="batch-import__checkbox"
+                    :checked="isExtensionGroupChecked(group.extensions)"
+                    @change="toggleExtensionGroup(group.extensions, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span>{{ $lt(group.label) }}</span>
+                </label>
+                <div class="batch-import__type-list">
+                  <label
+                    v-for="ext in group.extensions"
+                    :key="ext"
+                    class="batch-import__type"
+                    :class="{ 'batch-import__type--active': selectedExtensions.includes(ext) }"
+                  >
+                    <input
+                      v-model="selectedExtensions"
+                      type="checkbox"
+                      :value="ext"
+                      class="batch-import__checkbox"
+                    />
+                    <span>{{ formatExtension(ext) }}</span>
+                  </label>
+                </div>
+              </div>
               <span v-if="availableExtensions.length === 0" class="batch-import__hint">{{ $lt('当前页面没有可搜索的文件类型') }}</span>
             </div>
             <span v-if="availableExtensions.length > 0 && selectedExtensions.length === 0" class="batch-import__hint">{{ $lt('至少选择一种文件类型') }}</span>
@@ -232,6 +248,7 @@ import {
   buildExcludePatterns,
   getDefaultExcludedCategoryIds
 } from '../configs/exclusionPresets'
+import { groupAvailableExtensions } from '../configs/fileTypeGroups'
 
 /** exe 图标按完整路径缓存，关掉窗口再打开同一批文件时不用重新取。 */
 const nativeIconCache = new Map<string, string>()
@@ -308,6 +325,9 @@ const unlimitedDepth = ref(false)
 const stopAtFirstMatch = ref(true)
 /** 这次要搜索的扩展名。打开窗口时默认全选当前页面支持的类型。 */
 const selectedExtensions = ref<string[]>([])
+
+/** 当前页面的扩展名按可执行文件、脚本、压缩包等总类排开。 */
+const extensionGroups = computed(() => groupAvailableExtensions(props.availableExtensions))
 /** 文件模式搜单个文件，文件夹模式只收文件夹。默认仍是原来的文件搜索。 */
 const importMode = ref<'file' | 'folder'>('file')
 /** 最近一次搜索用的模式。结果文案跟着它，避免搜完又改模式时把文件夹显示成文件。 */
@@ -535,6 +555,30 @@ function readExcludePatterns(): string[] {
 /** 扩展名显示成大写，去掉前面的点。 */
 function formatExtension(ext: string): string {
   return ext.replace(/^\./, '').toUpperCase()
+}
+
+/**
+ * 这一类是不是已经全部勾上。
+ * 总开关只在全部选中时打勾，缺一个就算没选，再点一次会把这一类补全。
+ * @param extensions 这一类里当前页面有的扩展名
+ */
+function isExtensionGroupChecked(extensions: string[]): boolean {
+  return extensions.length > 0 && extensions.every(ext => selectedExtensions.value.includes(ext))
+}
+
+/**
+ * 一次勾上或取消一整类扩展名。
+ * 其它分类的勾选不动。
+ * @param extensions 这一类的扩展名
+ * @param checked 总开关现在是不是勾上
+ */
+function toggleExtensionGroup(extensions: string[], checked: boolean): void {
+  const next = new Set(selectedExtensions.value)
+  for (const ext of extensions) {
+    if (checked) next.add(ext)
+    else next.delete(ext)
+  }
+  selectedExtensions.value = props.availableExtensions.filter(ext => next.has(ext))
 }
 
 /**
@@ -788,10 +832,27 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
+.batch-import__type-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.batch-import__type-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .batch-import__type-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.batch-import__type--master {
+  align-self: flex-start;
+  font-weight: 600;
 }
 
 .batch-import__type {

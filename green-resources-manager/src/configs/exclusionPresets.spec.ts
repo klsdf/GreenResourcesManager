@@ -41,10 +41,21 @@ describe('exclusion presets', () => {
     ]))
   })
 
-  it('leaves runtimes that may be the main executable unchecked by default', () => {
+  it('skips Kirikiri bundled tools by default', () => {
     const ids = getDefaultExcludedCategoryIds()
-    expect(ids).not.toContain('nwjs')
-    expect(ids).not.toContain('java')
+    expect(ids).toContain('kirikiri')
+    const patterns = buildExcludePatterns(['kirikiri'], '')
+    expect(patterns).toEqual(expect.arrayContaining([
+      'エンジン設定',
+      'インサルトオーダーLauncher.exe',
+      'ファイル破損チェックツール.exe'
+    ]))
+  })
+
+  it('excludes NW.js and Java runtimes by default', () => {
+    const ids = getDefaultExcludedCategoryIds()
+    expect(ids).toContain('nwjs')
+    expect(ids).toContain('java')
   })
 
   it('never excludes common game executable names', () => {

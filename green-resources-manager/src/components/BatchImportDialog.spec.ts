@@ -72,6 +72,27 @@ describe('BatchImportDialog 确认导入', () => {
     expect(firstSearch.mode).toBe('file')
   })
 
+  it('点压缩包总开关会一次取消这一类，再点一次全部勾回', async () => {
+    const wrapper = await openDialog({
+      availableExtensions: ['.exe', '.bat', '.zip', '.rar']
+    })
+    const archiveMaster = wrapper.findAll('.batch-import__type--master').find(node => node.text().includes('压缩包'))
+    expect(archiveMaster).toBeTruthy()
+    await archiveMaster!.find('input').setValue(false)
+    await archiveMaster!.find('input').trigger('change')
+
+    await wrapper.find('.batch-import__path').setValue('D:\\Games')
+    await wrapper.find('.batch-import__search-button').trigger('click')
+    const firstSearch = wrapper.emitted('search')?.[0]?.[0] as { extensions: string[] }
+    expect(firstSearch.extensions).toEqual(['.exe', '.bat'])
+
+    await archiveMaster!.find('input').setValue(true)
+    await archiveMaster!.find('input').trigger('change')
+    await wrapper.find('.batch-import__search-button').trigger('click')
+    const secondSearch = wrapper.emitted('search')?.[1]?.[0] as { extensions: string[] }
+    expect(secondSearch.extensions).toEqual(['.exe', '.bat', '.zip', '.rar'])
+  })
+
   it('文件夹模式只提交勾选的文件夹类型，不再带文件扩展名', async () => {
     const wrapper = await openDialog({
       availableExtensions: ['.jpg', '.png'],

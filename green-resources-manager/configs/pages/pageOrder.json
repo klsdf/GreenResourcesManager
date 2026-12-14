@@ -52,5 +52,11 @@
     "order": 9,
     "isDefault": true,
     "isHidden": false
+  },
+  {
+    "fileName": "custom-single-image-mwfghddx.json",
+    "order": 10,
+    "isDefault": false,
+    "isHidden": false
   }
 ]

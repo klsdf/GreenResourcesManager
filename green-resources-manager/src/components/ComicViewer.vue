@@ -1,5 +1,6 @@
 <template>
-  <!-- 漫画阅读器 -->
+  <!-- 阅读器浮在主页上面。传到 body，并铺满窗口，避免被页面自身的滚动区域截断，主页从底下露出来。 -->
+  <Teleport to="body" :disabled="standalone">
   <div
     v-if="visible"
     :class="standalone ? 'comic-viewer-standalone' : 'comic-viewer-overlay'"
@@ -40,6 +41,11 @@
               :title="$lt('下一页 (→)')"
             >›</button>
           </div>
+        </div>
+        <!-- 文件名和大小放在标题栏中间。底部不再留一条，阅读区就能把高度用完。 -->
+        <div class="image-filename" v-if="currentPageImage && pages[currentPageIndex]" @selectstart.prevent>
+          {{ getImageFileName(pages[currentPageIndex]) }}
+          <span class="file-size">({{ fileSizeText }})</span>
         </div>
         <div class="comic-controls">
           <fun-button
@@ -92,7 +98,6 @@
       <div class="comic-viewer-body" ref="comicViewerBody">
         <!-- 左侧预览栏 -->
         <div class="sidebar-preview">
-          <div class="sidebar-title">{{ $lt('页面预览') }}</div>
           <div class="thumbnail-list" ref="thumbnailList" @scroll="onThumbnailScroll">
             <div class="thumbnail-track" :style="{ height: thumbnailTrackHeight + 'px' }">
               <div
@@ -159,14 +164,9 @@
           </div>
         </div>
       </div>
-      
-      <!-- 图片文件名显示 -->
-      <div class="image-filename" v-if="currentPageImage && pages[currentPageIndex]" @selectstart.prevent>
-        {{ getImageFileName(pages[currentPageIndex]) }}
-        <span class="file-size">({{ fileSizeText }})</span>
-      </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script>
@@ -207,7 +207,7 @@ export default {
       return { width: `${digits + 2}ch` }
     },
     /**
-     * 底部括号里的大小文字。
+     * 顶栏中间括号里的大小文字。
      * 大小为 0 时不能再写成获取中，否则读失败或空文件会一直转圈。
      */
     fileSizeText() {
@@ -217,15 +217,26 @@ export default {
     },
     /**
      * 当前页的位移、旋转和缩放。
-     * 先缩放再旋转，拖动仍按屏幕方向移动。转到 90° 或 270° 时宽高约束对调，竖图转横后才能铺满阅读区，而不是转完被裁掉。
+     * 图片用绝对定位贴住阅读区的上沿和下沿，再按自身比例算出宽度。
+     * 横长的一页会比窗口宽，左右居中，多出来的部分拖动查看。
+     * 以前同时写了 max-width: 100%，宽页被缩回窗口宽度，高度跟着变矮，底下就露出一条主题底色。
+     * 转到 90° 或 270° 时仍限制在阅读区里，避免转完被裁掉。
      */
     imageViewStyle() {
       /** 直角旋转后，图片原来的宽会变成屏幕上的高。 */
       const quarterTurn = this.imageRotation % 180 !== 0
+      /** 先把图片中心放到阅读区中心，再叠加拖动。百分比相对图片自身，不相对窗口。 */
+      const place = quarterTurn
+        ? 'translate(-50%, -50%)'
+        : 'translateX(-50%)'
       return {
-        transform: `translate3d(${this.imageOffsetX}px, ${this.imageOffsetY}px, 0) rotate(${this.imageRotation}deg) scale(${this.zoomLevel})`,
-        maxWidth: quarterTurn ? '100cqh' : '100%',
-        maxHeight: quarterTurn ? '100cqw' : '100%'
+        transform: `${place} translate3d(${this.imageOffsetX}px, ${this.imageOffsetY}px, 0) rotate(${this.imageRotation}deg) scale(${this.zoomLevel})`,
+        top: quarterTurn ? '50%' : '0',
+        left: '50%',
+        height: quarterTurn ? 'auto' : '100%',
+        width: 'auto',
+        maxWidth: quarterTurn ? '100cqh' : 'none',
+        maxHeight: quarterTurn ? '100cqw' : 'none'
       }
     },
     /**
@@ -837,12 +848,12 @@ export default {
       
       if (imageWidth === 0 || imageHeight === 0) return
       
-      // 直角旋转后，屏幕上的宽高和图片文件里的宽高是对调的
+      // 用排版后的宽高，不要用原图像素。宽页被放大到阅读区高度后，屏幕上的宽度会超过原图宽度，按原图算会把左右拖动锁死。
       const quarterTurn = this.imageRotation % 180 !== 0
-      const fittedWidth = quarterTurn ? imageHeight : imageWidth
-      const fittedHeight = quarterTurn ? imageWidth : imageHeight
-      const fittedScaledWidth = fittedWidth * this.zoomLevel
-      const fittedScaledHeight = fittedHeight * this.zoomLevel
+      const layoutWidth = imageElement.offsetWidth
+      const layoutHeight = imageElement.offsetHeight
+      const fittedScaledWidth = (quarterTurn ? layoutHeight : layoutWidth) * this.zoomLevel
+      const fittedScaledHeight = (quarterTurn ? layoutWidth : layoutHeight) * this.zoomLevel
 
       // 计算最大允许的偏移量
       // 当图片放大后超出容器时，允许拖动的距离
@@ -1029,12 +1040,11 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.95);
+  background: var(--bg-secondary, #1a1a1a);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: stretch;
   z-index: 3000;
-  backdrop-filter: blur(5px);
 }
 
 /* 独立模式：在新标签页内全屏铺满，作为页面内容而非模态遮罩 */
@@ -1052,14 +1062,15 @@ export default {
   background: var(--bg-secondary);
   /* 阅读器里连点翻页不是在选字。页码输入框单独恢复可选。 */
   user-select: none;
-  border-radius: 12px;
-  width: 95vw;
-  height: 95vh;
-  max-width: 1400px;
-  max-height: 900px;
+  /* 铺满遮罩。以前是居中的 95vw 卡片，最高 900 像素，主页会从四周露出来。 */
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+  min-height: 0;
   transition: background-color 0.3s ease;
 }
 
@@ -1074,26 +1085,33 @@ export default {
 }
 
 .comic-viewer-header {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
   align-items: center;
-  padding: 15px 20px;
+  gap: 12px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-tertiary);
-  border-radius: 12px 12px 0 0;
+  border-radius: 0;
+  flex-shrink: 0;
 }
 
 .comic-info {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
+  min-width: 0;
 }
 
 .comic-title {
   color: var(--text-primary);
-  font-size: 1.2rem;
+  font-size: 1.05rem;
   font-weight: 600;
   margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: color 0.3s ease;
 }
 
@@ -1212,7 +1230,9 @@ export default {
 .comic-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
+  min-width: 0;
 }
 
 
@@ -1258,6 +1278,7 @@ export default {
 
 .comic-viewer-body {
   flex: 1;
+  min-height: 0;
   display: flex;
   overflow: hidden;
   position: relative;
@@ -1278,19 +1299,11 @@ export default {
   overflow: hidden;
 }
 
-.sidebar-title {
-  padding: 12px 15px;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  border-bottom: 1px solid var(--border-color);
-  text-align: center;
-}
-
 .thumbnail-list {
   flex: 1;
   overflow-y: auto;
   position: relative;
+  padding-top: 8px;
 }
 
 .thumbnail-list::-webkit-scrollbar {
@@ -1363,10 +1376,11 @@ export default {
 /* 主阅读区域 */
 .main-reading-area {
   flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  padding: 20px;
+  padding: 0;
   overflow: hidden;
   position: relative;
   /* 画布跟当前主题走，不再固定成白底。 */
@@ -1457,8 +1471,14 @@ export default {
 }
 
 .comic-image {
-  max-width: 100%;
-  max-height: 100%;
+  /* 贴住阅读区上下两边。宽度按图片比例走，横页可以比窗口宽，不再被 max-width 压矮。 */
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  width: auto;
+  max-width: none;
+  max-height: none;
   object-fit: contain;
   transition: transform 0.2s ease;
   cursor: grab;
@@ -1492,18 +1512,16 @@ export default {
 }
 
 .image-filename {
+  justify-self: center;
   text-align: center;
   /* 连点翻页时，按下和松开之间文字会换成下一张的名字，浏览器会把这段当成拖选结果。 */
   user-select: none;
-  padding: 8px 16px;
+  min-width: 0;
+  max-width: 100%;
   color: var(--text-secondary);
-  border-radius: 6px;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-family: 'Courier New', monospace;
   white-space: nowrap;
-  max-width: 90%;
-  margin-left: auto;
-  margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1556,11 +1574,6 @@ export default {
   border-bottom: 1px solid var(--border-color);
 }
 
-/* 全屏时隐藏文件名显示，避免遮挡图片 */
-.comic-viewer-content:fullscreen .image-filename {
-  display: none;
-}
-
 /* 响应式 */
 @media (max-width: 768px) {
   .comic-viewer-content {
@@ -1570,9 +1583,9 @@ export default {
   }
   
   .comic-viewer-header {
-    flex-direction: column;
-    gap: 10px;
-    padding: 10px 15px;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 8px 12px;
   }
   
   .comic-controls {

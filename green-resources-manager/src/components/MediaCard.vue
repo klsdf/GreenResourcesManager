@@ -72,7 +72,10 @@
           alt=""
           loading="lazy"
         >
-        <span v-if="scale >= 30" class="media-title__text">{{ cardTitle || displayName }}</span>
+        <span v-if="scale >= 30" class="media-title__text">
+          {{ cardTitle || displayName }}
+          <span v-if="displayGameTypes.length" class="media-title__type">{{ displayGameTypes.join(' · ') }}</span>
+        </span>
       </h3>
       <div v-if="note && scale >= 40" class="media-collection-note">{{ note }}</div>
       
@@ -87,7 +90,11 @@
         />
       </div>
       <!-- 如果是字符串，正常显示 -->
-      <p class="media-subtitle" v-else-if="cardSubtitle && !Array.isArray(cardSubtitle) && scale >= 50">{{ cardSubtitle }}</p>
+      <p
+        class="media-subtitle"
+        :class="{ 'media-subtitle--description': isDescriptionSubtitle }"
+        v-else-if="cardSubtitle && !Array.isArray(cardSubtitle) && scale >= 50"
+      >{{ cardSubtitle }}</p>
       
       <!-- 额外信息 -->
       <!-- 如果是数组，用标签显示 -->
@@ -167,6 +174,7 @@ import { getGameScreenshotFolderPath } from '../composables/game/useGameScreensh
 import { ResourceField } from '@resources/base/ResourceField.ts'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import coverManager from '../utils/CoverManager.ts'
+import { isArchiveName } from '../../electron/utils/archive-volumes.js'
 
 /**
  * 安全获取资源属性值的辅助函数
@@ -430,6 +438,14 @@ export default {
       return getFieldValue(this.item.name)
     },
     
+    /**
+     * 副标题是不是简介。
+     * 简介要换行，开发商、系列名这类短字段仍保持一行。
+     */
+    isDescriptionSubtitle() {
+      return this.cardDisplayConfig?.subtitle === 'description'
+    },
+
     // 获取副标题（根据配置）
     cardSubtitle() {
       const config = this.cardDisplayConfig
@@ -556,6 +572,25 @@ export default {
       }).filter(stat => stat.rendered !== '' && stat.rendered != null)
     },
     
+    /**
+     * 接在游戏标题后面的类型。
+     * 类型存在页面字段 gameType 里，可能是数组，也可能是单个字符串。没有填就不显示。
+     */
+    displayGameTypes() {
+      const raw = getNestedFieldValue(this.item, 'gameType')
+      /** 收成字符串列表，空项丢掉。 */
+      const types = Array.isArray(raw)
+        ? raw.map(item => String(item || '').trim()).filter(Boolean)
+        : (raw ? [String(raw).trim()].filter(Boolean) : [])
+      if (types.length === 0) return []
+      if (!this.disguiseModeState) return types
+      return types.map(typeName => {
+        if (this.disguiseTagCache[typeName]) return this.disguiseTagCache[typeName]
+        this.loadDisguiseTag(typeName)
+        return typeName
+      })
+    },
+
     // 获取显示的标签（支持伪装模式和配置）
     displayTags() {
       const config = this.cardDisplayConfig
@@ -1300,18 +1335,11 @@ export default {
      * 检查文件是否为压缩包
      */
     isArchiveFile(filePath) {
-      if (!filePath) {
+      if (!filePath || typeof filePath !== 'string') {
         return false
       }
-      
-      if (typeof filePath !== 'string') {
-        console.error('[isArchiveFile] filePath 不是字符串类型:', typeof filePath)
-        return false
-      }
-      
-      const fileName = filePath.toLowerCase()
-      const archiveExtensions = ['.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.bz2', '.tar.bz2', '.xz', '.tar.xz']
-      return archiveExtensions.some(ext => fileName.endsWith(ext))
+      // 分卷和普通压缩包用同一套判断，卡片上才会出现压缩包标记。
+      return isArchiveName(filePath)
     },
     
     /**
@@ -1769,13 +1797,15 @@ $running-color-dark: #10b981;
   overflow: hidden;
   transition: color 0.3s ease;
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: calc(8px * var(--card-scale, 1));
 }
 
 /* 标题最多两行。一行放不下时换行，第三行才省略，短标题仍只占一行。 */
 .media-title__text {
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   line-height: 1.35;
   display: -webkit-box;
@@ -1785,6 +1815,15 @@ $running-color-dark: #10b981;
   overflow: hidden;
   text-overflow: ellipsis;
   overflow-wrap: anywhere;
+}
+
+/* 类型写在名字同一个标题里，紧跟在文字后面。 */
+.media-title__type {
+  margin-left: 0.4em;
+  font-size: 0.72em;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .exe-icon {
@@ -1805,6 +1844,17 @@ $running-color-dark: #10b981;
   transition: color 0.3s ease;
 }
 
+/* 简介最多五行。短简介只占实际行数，第六行才省略。 */
+.media-subtitle--description {
+  white-space: normal;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
 .media-tertiary {
   color: var(--text-tertiary);
   font-size: calc(0.85rem * var(--card-scale, 1));
@@ -1820,10 +1870,10 @@ $running-color-dark: #10b981;
   color: var(--text-tertiary);
   font-size: calc(0.8rem * var(--card-scale, 1));
   margin-bottom: calc(8px * var(--card-scale, 1));
-  line-height: 1.4;
+  line-height: 1.45;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;

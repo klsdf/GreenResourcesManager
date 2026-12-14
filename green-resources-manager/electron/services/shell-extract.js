@@ -15,6 +15,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { StringDecoder } = require('string_decoder')
+const { archiveDisplayName, archiveGroupKey, listArchivePartNames, resolveExtractPath, volumeMenuExtensions } = require('../utils/archive-volumes')
 
 /** 右键菜单在注册表里的键名。换名字等于另做一项，旧项要靠卸载删掉。 */
 const MENU_KEY = 'GreenResourcesManager.ExtractHere'
@@ -36,11 +37,6 @@ const EXTRACT_TOKEN = 'grmextract:'
  * 只认最后一段，所以 .tar.gz 记在 .gz 上。
  */
 const MENU_EXTENSIONS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz', '.tgz', '.cbz', '.cbr']
-
-/**
- * 去掉文件名时按长的先匹配，避免 .tar.gz 被当成 .gz 只去掉一层。
- */
-const ARCHIVE_EXTENSIONS = ['.tar.gz', '.tar.bz2', '.tar.xz', '.tgz', '.cbz', '.cbr', '.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz']
 
 /** 密码文件不存在时写入的默认密码，和设置页里创建的那份一致。 */
 const DEFAULT_PASSWORDS = [
@@ -71,6 +67,12 @@ const pendingJobs = []
 /** 解压任务串成一队，避免两个压缩包同时抢同一个解压程序。 */
 let queue = Promise.resolve()
 
+/**
+ * 已经排队的分卷套装。
+ * 多选 z001、z002、zip 时资源管理器会每个文件启动一次，这里收成一次解压。
+ */
+const queuedArchiveKeys = new Set()
+
 /** 启动流程结束后才真正开始解压。 */
 let queueStarted = false
 
@@ -98,7 +100,11 @@ let progressState = {
   /** 密码本里对上的密码。没加密时是空字符串。 */
   password: '',
   /** 失败时给用户复制的完整输出。 */
-  errorLog: ''
+  errorLog: '',
+  /** 用户点中的压缩包。删除时按它找到同一套分卷。 */
+  archivePath: '',
+  /** 这套压缩包已经删掉，按钮不要再出现。 */
+  archiveDeleted: false
 }
 
 /** 进度窗口里「打开主界面」时调用，由主进程传进来。 */
@@ -232,6 +238,7 @@ function registerIpcHandlers(ipcMain, hooks) {
     clipboard.writeText(String(text || ''))
     return { success: true }
   })
+  ipcMain.handle('shell-extract-delete-archive', async (_event, archivePath) => deleteExtractedArchive(archivePath))
 }
 
 /**
@@ -240,10 +247,20 @@ function registerIpcHandlers(ipcMain, hooks) {
  * @param {number} generation 这一批任务的代号，窗口关掉后旧代号作废
  */
 function enqueue(filePath, generation) {
+  /** 同一文件夹里同一套分卷只保留一次。点 z002 和点 zip 是同一套。 */
+  const groupKey = archiveGroupKey(filePath)
+  if (queuedArchiveKeys.has(groupKey)) {
+    console.log('[右键解压] 跳过同一套分卷:', filePath)
+    return
+  }
+  queuedArchiveKeys.add(groupKey)
   queue = queue
     .then(() => extractOne(filePath, generation))
     .catch((error) => {
       console.error('[右键解压] 任务失败:', error)
+    })
+    .finally(() => {
+      queuedArchiveKeys.delete(groupKey)
     })
 }
 
@@ -255,7 +272,18 @@ function enqueue(filePath, generation) {
 async function extractOne(archivePath, generation) {
   if (generation !== runId) return
 
-  const fileName = path.basename(archivePath)
+  /** 用户点中的那一卷。输出文件夹按它的套装名来，不按中间卷的编号。 */
+  const clickedPath = archivePath
+  const fileName = path.basename(clickedPath)
+  /**
+   * 分卷改从第一卷或带目录的 .zip 解。
+   * 7-Zip 和 WinRAR 只会顺着这个文件去找后面的卷。
+   */
+  const entryPath = resolveExtractPath(clickedPath, (candidate) => fs.existsSync(candidate))
+  if (entryPath !== clickedPath) {
+    console.log('[右键解压] 分卷从这一卷开始:', entryPath)
+    archivePath = entryPath
+  }
   publish({
     fileName,
     status: 'running',
@@ -265,7 +293,9 @@ async function extractOne(archivePath, generation) {
     indeterminate: true,
     detail: '',
     password: '',
-    errorLog: ''
+    errorLog: '',
+    archivePath: clickedPath,
+    archiveDeleted: false
   }, generation)
 
   if (!fs.existsSync(archivePath)) {
@@ -282,7 +312,7 @@ async function extractOne(archivePath, generation) {
     return
   }
 
-  const outputDir = buildOutputDirectory(archivePath)
+  const outputDir = buildOutputDirectory(clickedPath)
   publish({
     fileName,
     status: 'running',
@@ -477,17 +507,7 @@ async function extractOne(archivePath, generation) {
  * @returns {string}
  */
 function buildOutputDirectory(archivePath) {
-  const directory = path.dirname(archivePath)
-  const fileName = path.basename(archivePath)
-  const lowerName = fileName.toLowerCase()
-  let baseName = fileName
-  for (const extension of ARCHIVE_EXTENSIONS) {
-    if (lowerName.endsWith(extension)) {
-      baseName = fileName.slice(0, fileName.length - extension.length)
-      break
-    }
-  }
-  return path.join(directory, baseName)
+  return path.join(path.dirname(archivePath), archiveDisplayName(archivePath))
 }
 
 /**
@@ -1004,6 +1024,80 @@ async function openOutputFolder(folderPath) {
 }
 
 /**
+ * 列出这次解压的那一套压缩包。
+ * 解压没完成时不列，避免做到一半把还在读的分卷删掉。
+ * @returns {{ ok: true, directory: string, names: string[] } | { ok: false, error: string }}
+ */
+function archiveFilesToDelete() {
+  if (progressState.status !== 'success') {
+    return { ok: false, error: '解压还没完成，不能删除压缩包' }
+  }
+  if (progressState.archiveDeleted) {
+    return { ok: false, error: '这套压缩包已经删过了' }
+  }
+  const archivePath = progressState.archivePath
+  if (!archivePath) return { ok: false, error: '找不到要删除的压缩包' }
+  const directory = path.dirname(archivePath)
+  let siblingNames = []
+  try {
+    siblingNames = fs.readdirSync(directory)
+  } catch (error) {
+    return { ok: false, error: '读不到压缩包所在的文件夹' }
+  }
+  const names = listArchivePartNames(path.basename(archivePath), siblingNames)
+  if (names.length === 0) return { ok: false, error: '这些压缩包已经不在了' }
+  return { ok: true, directory, names }
+}
+
+/**
+ * 删掉刚解压的压缩包。分卷整套一起删，只删文件，不动解压出来的文件夹。
+ * @param {string} requestedPath 窗口按下按钮时看到的那一套
+ * @returns {{ success: boolean, deleted?: string[], error?: string, message?: string }}
+ */
+function deleteExtractedArchive(requestedPath) {
+  if (requestedPath && progressState.archivePath && requestedPath !== progressState.archivePath) {
+    return { success: false, error: '这个压缩包已经不是当前这一套了' }
+  }
+  const listed = archiveFilesToDelete()
+  if (!listed.ok) return { success: false, error: listed.error }
+
+  /** 已经删掉的文件名。 */
+  const deleted = []
+  /** 没删掉的原因。文件被占用时留在这里。 */
+  const failed = []
+  for (const name of listed.names) {
+    const fullPath = path.join(listed.directory, name)
+    try {
+      const stats = fs.statSync(fullPath)
+      if (!stats.isFile()) {
+        failed.push(`${name}：不是文件`)
+        continue
+      }
+      fs.unlinkSync(fullPath)
+      deleted.push(name)
+    } catch (error) {
+      failed.push(`${name}：${error.message}`)
+    }
+  }
+
+  if (deleted.length === 0) {
+    return { success: false, error: failed[0] || '没有删掉任何压缩包' }
+  }
+
+  /** 按钮上看到的结果。部分失败时把没删掉的名字留下来。 */
+  const message = failed.length === 0
+    ? `已删除 ${deleted.length} 个压缩包`
+    : `已删除 ${deleted.length} 个，还有 ${failed.length} 个没删掉`
+  publish({
+    message,
+    detail: failed.length === 0 ? deleted.join('、') : failed.join('\n'),
+    archiveDeleted: failed.length === 0
+  }, runId)
+  console.log('[右键解压] 已删除压缩包:', deleted.join(', '))
+  return { success: true, deleted, message, error: failed.length > 0 ? failed.join('\n') : '' }
+}
+
+/**
  * 当前右键菜单是否指向现在这份程序。
  * @returns {Promise<{ success: boolean, supported: boolean, enabled: boolean, stale: boolean, error?: string }>}
  */
@@ -1018,11 +1112,20 @@ async function getMenuStatus() {
     const commandMatches = command === expected
     /** Single 时资源管理器多选会把菜单藏起来，必须是 Document 才算当前版本。 */
     const allowsMultiple = selectionModel === 'Document'
+    /** 旧菜单没有分卷扩展名。装过菜单但没有 .z001 时，下次启动补上。 */
+    let volumesReady = true
+    if (command) {
+      try {
+        volumesReady = await readVolumeMenuInstalled()
+      } catch (error) {
+        volumesReady = true
+      }
+    }
     return {
       success: true,
       supported: true,
       enabled: commandMatches,
-      stale: Boolean(command) && (!commandMatches || !allowsMultiple)
+      stale: Boolean(command) && (!commandMatches || !allowsMultiple || !volumesReady)
     }
   } catch (error) {
     return { success: false, supported: true, enabled: false, stale: false, error: error.message }
@@ -1076,6 +1179,7 @@ foreach ($ext in $extensions) {
 }
 `
   await runPowerShell(script)
+  await installVolumeMenu()
 }
 
 /**
@@ -1092,6 +1196,83 @@ foreach ($ext in $extensions) {
 }
 `
   await runPowerShell(script)
+  await uninstallVolumeMenu()
+}
+
+/**
+ * 分卷扩展名很多，用一次注册表导入写完，避免每个扩展名单独开 PowerShell。
+ * @param {string[]} lines 注册表文件正文，不含版本头
+ * @returns {Promise<void>}
+ */
+function importRegistryLines(lines) {
+  const filePath = path.join(os.tmpdir(), `grm-volumes-${Date.now()}-${Math.random().toString(16).slice(2)}.reg`)
+  const content = `Windows Registry Editor Version 5.00\r\n\r\n${lines.join('\r\n')}\r\n`
+  fs.writeFileSync(filePath, Buffer.from(`\uFEFF${content}`, 'utf16le'))
+  return new Promise((resolve, reject) => {
+    execFile('reg.exe', ['import', filePath], { windowsHide: true, timeout: 60000 }, (error, stdout, stderr) => {
+      fs.unlink(filePath, () => {})
+      if (error) {
+        reject(new Error((stderr || stdout || error.message || '').trim()))
+        return
+      }
+      resolve()
+    })
+  })
+}
+
+/**
+ * 注册表值里的反斜杠和引号要再写一层。
+ * @param {string} value 原文
+ * @returns {string}
+ */
+function escapeRegistryValue(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+}
+
+/**
+ * 给 .z001、.001、.r00 这些分卷也挂上同一条解压菜单。
+ * @returns {Promise<void>}
+ */
+function installVolumeMenu() {
+  const command = buildLaunchCommand()
+  const icon = buildMenuIcon()
+  /** 注册表文件的每一行。每个扩展名两项：菜单和命令。 */
+  const lines = []
+  for (const extension of volumeMenuExtensions()) {
+    const base = `HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\${extension}\\shell\\${MENU_KEY}`
+    lines.push(`[${base}]`)
+    lines.push(`@="${escapeRegistryValue(MENU_LABEL)}"`)
+    lines.push(`"Icon"="${escapeRegistryValue(icon)}"`)
+    lines.push('"MultiSelectModel"="Document"')
+    lines.push('')
+    lines.push(`[${base}\\command]`)
+    lines.push(`@="${escapeRegistryValue(command)}"`)
+    lines.push('')
+  }
+  return importRegistryLines(lines)
+}
+
+/**
+ * 卸掉分卷上的解压菜单。普通 zip、rar 的菜单由另一段负责。
+ * @returns {Promise<void>}
+ */
+function uninstallVolumeMenu() {
+  const lines = volumeMenuExtensions().map((extension) => (
+    `[-HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\${extension}\\shell\\${MENU_KEY}]`
+  ))
+  return importRegistryLines(lines)
+}
+
+/**
+ * .z001 上有没有这条菜单。用来判断旧安装要不要补分卷。
+ * @returns {Promise<boolean>}
+ */
+function readVolumeMenuInstalled() {
+  const script = `
+$base = 'HKCU:\\Software\\Classes\\SystemFileAssociations\\.z001\\shell\\${MENU_KEY}\\command'
+if (Test-Path $base) { Write-Output 'yes' } else { Write-Output 'no' }
+`
+  return runPowerShell(script).then((output) => output.trim() === 'yes')
 }
 
 /**

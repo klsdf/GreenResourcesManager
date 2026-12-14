@@ -166,7 +166,9 @@ export default {
       currentAudio: null,
       
       // 事件监听器
-      listeners: []
+      listeners: [],
+      /** 上次告诉主窗口的播放条高度。没变化就不重复发。 */
+      lastReportedBarHeight: -1
     }
   },
   computed: {
@@ -583,6 +585,19 @@ export default {
       }
     },
     
+    /**
+     * 把播放条现在的高度发给主窗口。
+     * 进度条每秒都会刷新，高度没变时不重复通知，避免把主进程刷满。
+     * 播放条不在的时候根节点不是元素，高度按 0 算，标签页就能铺到窗口底边。
+     */
+    reportBarHeight() {
+      const bar = this.$el instanceof Element ? this.$el : null
+      const height = bar ? Math.ceil(bar.getBoundingClientRect().height) : 0
+      if (height === this.lastReportedBarHeight) return
+      this.lastReportedBarHeight = height
+      this.$emit('bar-height', height)
+    },
+
     // 检查并解锁"夜曲"成就
     async checkNocturneAchievement() {
       try {
@@ -602,7 +617,12 @@ export default {
     }
   },
   
+  updated() {
+    this.reportBarHeight()
+  },
+
   mounted() {
+    this.reportBarHeight()
     // 设置初始音量
     const audioElement = this.$refs.audioElement
     if (audioElement) {
@@ -624,6 +644,7 @@ export default {
   },
   
   beforeUnmount() {
+    this.$emit('bar-height', 0)
     // 清理事件监听器
     this.listeners.forEach(({ event, handler }) => {
       window.removeEventListener(event, handler)

@@ -10,7 +10,8 @@
   ],
   "displayLayoutConfig": {
     "minWidth": 150,
-    "maxWidth": 400
+    "maxWidth": 400,
+    "columnsPerRow": 3
   },
   "sortOptions": [
     {
@@ -27,7 +28,7 @@
     },
     {
       "id": "addedDate-asc",
-      "label": "按添加时间（升序）",
+      "label": "按添加时间",
       "field": "addedDate",
       "order": "asc"
     },
@@ -132,6 +133,61 @@
       "params": {
         "field": "releaseDate"
       }
+    }
+  ],
+  "acceptedKinds": [
+    "video"
+  ],
+  "pageFields": [
+    "name",
+    "description",
+    "series",
+    "tags",
+    "actors",
+    "releaseDate",
+    "resourcePath",
+    "thumbnail"
+  ],
+  "pageFieldDefs": [
+    {
+      "key": "name",
+      "label": "游戏名",
+      "editor": "text"
+    },
+    {
+      "key": "description",
+      "label": "游戏简介",
+      "editor": "textarea"
+    },
+    {
+      "key": "series",
+      "label": "系列名",
+      "editor": "text"
+    },
+    {
+      "key": "tags",
+      "label": "标签",
+      "editor": "tags"
+    },
+    {
+      "key": "actors",
+      "label": "演员",
+      "editor": "tags"
+    },
+    {
+      "key": "releaseDate",
+      "label": "发行日期",
+      "editor": "date"
+    },
+    {
+      "key": "resourcePath",
+      "label": "游戏路径",
+      "editor": "file"
+    },
+    {
+      "key": "thumbnail",
+      "label": "缩略图",
+      "editor": "cover"
     }
   ]
 }
