@@ -47,6 +47,7 @@
         <span v-if="noteFor && noteFor(item)" class="resource-list__note">{{ noteFor(item) }}</span>
         <span v-if="itemIsRunning(item)" class="resource-list__running">{{ $lt('运行中') }}</span>
         <span v-if="itemFileMissing(item)" class="resource-list__missing" :title="$lt('本地文件不存在')">⚠️</span>
+        <span v-if="itemWebsiteBroken(item)" class="resource-list__missing" :title="$lt('网页打不开')">⚠️</span>
         <span v-if="itemIsFavorite(item)" class="resource-list__star" :title="$lt('已收藏')">⭐</span>
       </span>
 
@@ -586,6 +587,11 @@ function itemIsRunning(item: any): boolean {
 
 function itemFileMissing(item: any): boolean {
   return props.fileExistsFor ? props.fileExistsFor(item) === false : false
+}
+
+/** 网站最近一次截图检测打不开 */
+function itemWebsiteBroken(item: any): boolean {
+  return readField(item, 'websiteStatus') === 'broken'
 }
 
 function itemIsFavorite(item: any): boolean {

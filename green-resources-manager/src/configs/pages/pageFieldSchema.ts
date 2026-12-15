@@ -2,6 +2,7 @@ import {
   FormField,
   FormField_Checkbox,
   FormField_Date,
+  FormField_ImageCover,
   FormField_Number,
   FormField_Select,
   FormField_SelectEngine,
@@ -50,7 +51,8 @@ export interface PageFieldDef {
 
 /**
  * 新建字段时可以选的种类。
- * 文件、封面、引擎不放进来，那些必须沿用已有字段，避免造出一个没有选文件能力的假封面框。
+ * 文件、引擎不放进来，那些必须沿用已有字段，避免造出一个没有选文件能力的假文件框。
+ * 封面可以由页面自己加：新封面字段用通用封面框，已有封面键仍沿用资源类上带专属来源的那个框。
  */
 export const SIMPLE_PAGE_FIELD_EDITORS: Array<{ id: PageFieldEditor; label: string }> = [
   { id: 'text', label: '文本' },
@@ -58,7 +60,8 @@ export const SIMPLE_PAGE_FIELD_EDITORS: Array<{ id: PageFieldEditor; label: stri
   { id: 'tags', label: '标签' },
   { id: 'number', label: '数字' },
   { id: 'date', label: '日期' },
-  { id: 'yesno', label: '是 / 否' }
+  { id: 'yesno', label: '是 / 否' },
+  { id: 'cover', label: '封面' }
 ]
 
 /**
@@ -195,7 +198,7 @@ export function expandSortOptions(choices: SortChoice[]): Array<{ id: string; la
  */
 export function editorKindOf(editType: FormField | null): PageFieldEditor {
   if (editType instanceof FormField_SelectEngine) return 'engine'
-  if (editType instanceof FormField_SelectGameCover || editType instanceof FormField_SelectMangaCover || editType instanceof FormField_SelectVideoThumbnail) return 'cover'
+  if (editType instanceof FormField_SelectGameCover || editType instanceof FormField_SelectMangaCover || editType instanceof FormField_SelectVideoThumbnail || editType instanceof FormField_ImageCover) return 'cover'
   if (editType instanceof FormField_SelectFile || editType instanceof FormField_SelectSingleImageFile) return 'file'
   if (editType instanceof FormField_SelectFolder) return 'folder'
   if (editType instanceof FormField_Tags) return 'tags'
@@ -217,6 +220,7 @@ export function createFormField(def: PageFieldDef): FormField {
   const label = def.label || def.key
   if (def.editor === 'textarea') return new FormField_Textarea(label, false)
   if (def.editor === 'tags') return new FormField_Tags(label, false)
+  if (def.editor === 'cover') return new FormField_ImageCover(label, false)
   if (def.editor === 'number') return new FormField_Number(label, false)
   if (def.editor === 'date') return new FormField_Date(label, false)
   if (def.editor === 'checkbox') return new FormField_Checkbox(label, false)

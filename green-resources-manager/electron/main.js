@@ -103,6 +103,7 @@ const settingsHandlers = require('./ipc/settings-handlers')
 const mediaHandlers = require('./ipc/media-handlers')
 const tabHandlers = require('./ipc/tab-handlers')
 const videoPlayerHandlers = require('./ipc/video-player-handlers')
+const websiteScreenshot = require('./services/website-screenshot')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
 const pathUtils = require('./utils/path-utils')
@@ -326,6 +327,8 @@ if (!gotTheLock) {
     // 注册标签页相关的 IPC 处理器
     tabHandlers.registerTabHandlers(ipcMain, mainWindow, isDev)
     videoPlayerHandlers.registerVideoPlayerHandlers(ipcMain)
+    // 注册网站截图相关的 IPC 处理器（隐藏窗口打开网页截首屏）
+    websiteScreenshot.registerIpcHandlers(ipcMain)
 
     // SQLite demo 数据查询（供「数据库」页面展示）
     ipcMain.handle('sqlite-get-all-tables-data', () => sqlite.getAllTablesData())

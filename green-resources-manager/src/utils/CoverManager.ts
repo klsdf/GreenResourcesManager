@@ -61,10 +61,11 @@ function isDataUrl(coverPath: string): boolean {
 }
 
 /**
- * 从资源数据中提取封面字段
+ * 从资源数据中提取封面字段。
+ * 页面自己加的封面字段（editor 为 cover）由调用方通过 extraFields 传进来。
  */
-function extractCoverFromResource(resource: any): { field: string; value: string } | null {
-  for (const field of COVER_FIELDS) {
+function extractCoverFromResource(resource: any, extraFields: string[] = []): { field: string; value: string } | null {
+  for (const field of [...COVER_FIELDS, ...extraFields]) {
     const value = BaseResources.extractPrimitiveValue(resource[field])
     if (value && typeof value === 'string' && value.trim() !== '') {
       return { field, value }
@@ -83,7 +84,8 @@ function extractCoverFromResource(resource: any): { field: string; value: string
 export async function processCoverForResource(
   resource: any, 
   resourceType: string, 
-  resourceId: string
+  resourceId: string,
+  extraCoverFields: string[] = []
 ): Promise<any> {
   try {
     if (!window.electronAPI) {
@@ -92,7 +94,7 @@ export async function processCoverForResource(
     }
     
     // 提取封面信息
-    const coverInfo = extractCoverFromResource(resource)
+    const coverInfo = extractCoverFromResource(resource, extraCoverFields)
     if (!coverInfo) {
       console.log('[CoverManager] 资源没有封面信息，跳过处理')
       return resource

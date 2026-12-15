@@ -61,7 +61,7 @@
         </div>
 
         <h4 class="section-title">{{ $lt('官方字段') }}</h4>
-        <p class="field-hint">{{ $lt('引擎检测、选封面、选文件这类组件。勾选后出现在这一页的编辑框里。取消勾选不会删掉已经保存的内容。') }}</p>
+        <p class="field-hint">{{ $lt('引擎检测、选文件这类组件。勾选后出现在这一页的编辑框里。取消勾选不会删掉已经保存的内容。封面字段在下面的自定义字段里选「封面」类型。') }}</p>
         <div class="check-grid">
           <label v-for="field in officialFields" :key="field.key" class="check-item">
             <input type="checkbox" :checked="isOfficialEnabled(field.key)" @change="toggleOfficialField(field.key)" />

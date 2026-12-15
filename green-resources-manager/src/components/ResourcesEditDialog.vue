@@ -318,6 +318,7 @@ import {
   FormField_SelectFolder,
   FormField_SelectGameCover,
   FormField_SelectMangaCover,
+  FormField_ImageCover,
   FormField_SelectSingleImageFile,
   FormField_SelectVideoThumbnail,
   FormField_Tags,
@@ -751,6 +752,7 @@ export default {
       return field instanceof FormField_SelectGameCover || 
              field instanceof FormField_SelectMangaCover ||
              field instanceof FormField_SelectVideoThumbnail ||
+             field instanceof FormField_ImageCover ||
              (field instanceof FormField_SelectFile && 
               'filters' in field && 
               Array.isArray(field.filters) &&
@@ -1280,32 +1282,18 @@ export default {
       return cleanName.charAt(0).toUpperCase() + cleanName.slice(1)
     },
     async handleBrowseImage(key: string) {
-      const resourceInstance = this.createResourceInstance()
-      if (!resourceInstance) return
-      
-      for (const fieldKey in resourceInstance) {
-        const value = (resourceInstance as any)[fieldKey]
-        let field: FormFieldType | null = null
-        
-        // 支持 ResourceField 和 FormField 两种形式
-        if (value instanceof ResourceField) {
-          field = value.editType
-        } else if (value instanceof FormFieldType) {
-          field = value
-        }
-        
-        if (fieldKey === key && (field instanceof FormField_SelectFile || field instanceof FormField_SelectSingleImageFile || this.isCoverField(field))) {
-          if (field instanceof FormField_SelectFile || field instanceof FormField_SelectSingleImageFile) {
-            await this.handleBrowseFile(key, field)
-          } else {
-            // 封面字段使用图片文件选择
-            const coverField = new FormField_SelectFile('封面', [
-              { name: '图片文件', extensions: ['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'bmp', 'svg'] }
-            ])
-            await this.handleBrowseFile(key, coverField)
-          }
-          break
-        }
+      // 按编辑框里真正画出来的字段找。页面自己加的封面字段不在资源类实例上，不能只遍历实例。
+      const field = this.formFields?.[key]
+      if (!field) return
+
+      if (field instanceof FormField_SelectFile || field instanceof FormField_SelectSingleImageFile) {
+        await this.handleBrowseFile(key, field)
+      } else if (this.isCoverField(field)) {
+        // 封面字段使用图片文件选择
+        const coverField = new FormField_SelectFile('封面', [
+          { name: '图片文件', extensions: ['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'bmp', 'svg'] }
+        ])
+        await this.handleBrowseFile(key, coverField)
       }
     },
     async handleUseScreenshotAsCover(key: string) {

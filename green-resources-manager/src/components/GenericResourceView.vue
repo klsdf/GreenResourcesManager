@@ -196,7 +196,20 @@
       @confirm="handleEditConfirm"
       @randomize-thumbnail="handleRandomizeThumbnail"
       @video-file-selected="handleVideoFileSelected"
-    />
+    >
+      <!-- 网站页专用：按当前填写的网址打开网页截一张封面 -->
+      <template #extra-fields="{ formData }">
+        <div v-if="canCaptureWebsiteInEdit" class="website-capture-edit">
+          <button
+            type="button"
+            class="btn-website-capture"
+            :disabled="websiteSingleCapturing"
+            @click="captureWebsiteForEditForm(formData)"
+          >📸 {{ websiteSingleCapturing ? '正在截图…' : '从网页截图' }}</button>
+          <span class="website-capture-edit__hint">{{ websiteSingleCapturing ? '正在打开网页并截取首屏，请稍候…' : '自动打开这个网址，截取首屏作为网站封面' }}</span>
+        </div>
+      </template>
+    </ResourcesEditDialog>
 
     <!-- 修改游玩记录。和编辑信息分开，避免把时长、次数和名字介绍混在一张表里。 -->
     <ArchiveStatDialog
@@ -446,6 +459,19 @@
     </div>
   </div>
 
+  <!-- 网站批量截图进度 -->
+  <div v-if="websiteCaptureRunning" class="website-capture-panel" role="status">
+    <div class="website-capture-panel__head">
+      <span class="website-capture-panel__title">📸 正在截图 {{ websiteCaptureProgress.current }}/{{ websiteCaptureProgress.total }}</span>
+      <button type="button" class="website-capture-panel__stop" @click="cancelWebsiteCapture">停止</button>
+    </div>
+    <div class="website-capture-panel__name">{{ websiteCaptureProgress.currentName }}</div>
+    <div class="website-capture-panel__bar">
+      <div class="website-capture-panel__fill" :style="{ width: websiteCapturePercent + '%' }"></div>
+    </div>
+    <div class="website-capture-panel__stats">能打开 {{ websiteCaptureStats.ok }} · 打不开 {{ websiteCaptureStats.failed }}</div>
+  </div>
+
   <!-- 批量导入对话框 -->
   <BatchImportDialog
     ref="batchImportDialogRef"
@@ -513,6 +539,13 @@ import notify from '../utils/NotificationService.ts'
 import { lt } from '../locales/lt.ts'
 import { addTrackToSavedPlaylist, normalizePlaylistTrack } from '../utils/audioPlaylist.ts'
 import saveManager from '../utils/SaveManager.ts'
+import {
+  captureWebsiteCover,
+  describeWebsiteCaptureError,
+  WEBSITE_STATUS_OK,
+  WEBSITE_STATUS_BROKEN,
+  type WebsiteCaptureResult
+} from '../utils/websiteCapture.ts'
 import { calculateAndUpdateResourceSize, calculateResourceSizesBatch, type FolderSizeCache } from '../utils/ResourceSizeService.ts'
 import { detectGameEngine } from '../utils/GameEngineDetector.ts'
 import { getGameScreenshotFolderPath, useGameScreenshot } from '../composables/game/useGameScreenshot'
@@ -765,6 +798,9 @@ export default defineComponent({
       if (!Array.isArray(fields)) return []
       return defsForPage(fields, pageConfig.value?.pageFieldDefs, collectFieldCatalog())
     })
+
+    /** 这一页里所有封面字段的键。页面自己加的封面字段也走同一套封面保存和清理。 */
+    const pageCoverFieldKeys = () => pageFieldDefs.value.filter(def => def.editor === 'cover').map(def => def.key)
 
     /** 添加窗口当前选中的基本资源类型 */
     const addingPageType = ref(acceptedKindIds.value[0] || 'executable')
@@ -1351,7 +1387,7 @@ export default defineComponent({
             // 把封面复制进存档目录。这样以后原文件或原文件夹没了，卡片仍然能显示这张封面。
             const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id || resourceData.id)
             if (resourceId) {
-              const processed = await coverManager.processCoverForResource(resource, pageTypeOfResource(resource), String(resourceId))
+              const processed = await coverManager.processCoverForResource(resource, pageTypeOfResource(resource), String(resourceId), pageCoverFieldKeys())
               if (processed) Object.assign(resource, processed)
             }
 
@@ -1527,6 +1563,163 @@ export default defineComponent({
       const snapshot = Array.from(scheduledResourceSaveItems.values())
       scheduledResourceSaveItems.clear()
       await saveResourcesDelta(snapshot)
+    }
+
+    // ===== 网站截图与可打开性检测 =====
+    /** 是否正在批量截图 */
+    const websiteCaptureRunning = ref(false)
+    /** 单个截图（右键 / 详情 / 编辑框）是否进行中，防止重复点 */
+    const websiteSingleCapturing = ref(false)
+    /** 批量截图进度：current 已完成数量，total 总数，currentName 刚在截的网站名 */
+    const websiteCaptureProgress = ref({ current: 0, total: 0, currentName: '' })
+    /** 批量截图统计 */
+    const websiteCaptureStats = ref({ ok: 0, failed: 0 })
+    const websiteCapturePercent = computed(() => {
+      const { current, total } = websiteCaptureProgress.value
+      if (!total) return 0
+      return Math.min(100, Math.round((current / total) * 100))
+    })
+    let websiteCaptureCancelled = false
+    /** 批量截图同时开几个隐藏窗口 */
+    const WEBSITE_CAPTURE_CONCURRENCY = 2
+
+    /** 当前页面是不是网站页（或能放网站资源的页面） */
+    const isWebsitePage = computed(() => resourceType.value === 'Website' || acceptedKindIds.value.includes('website'))
+
+    const isWebsiteItem = (item: any) => !!item && !isCollectionRecord(item) && pageTypeOfResource(item) === 'Website'
+    const websiteNameOf = (item: any) => String(BaseResources.extractPrimitiveValue(item?.name?.value ?? item?.name) ?? '') || '未命名网站'
+    const websiteUrlOf = (item: any) => String(BaseResources.extractPrimitiveValue(item?.resourcePath?.value ?? item?.resourcePath) ?? '').trim()
+    const websiteIdOf = (item: any) => String(BaseResources.extractPrimitiveValue(item?.id?.value ?? item?.id) ?? '')
+
+    /**
+     * 把一次截图结果写回资源：
+     * 能打开就换封面并记为 ok；打不开只记状态和检测时间，保留原来的封面。
+     */
+    const applyWebsiteCaptureResult = async (item: any, result: WebsiteCaptureResult) => {
+      if (!item) return
+      assignResourceField(item, 'websiteCheckedAt', new Date().toISOString())
+      if (result?.ok && result.coverPath) {
+        assignResourceField(item, 'coverPath', result.coverPath)
+        assignResourceField(item, 'websiteStatus', WEBSITE_STATUS_OK)
+      } else {
+        assignResourceField(item, 'websiteStatus', WEBSITE_STATUS_BROKEN)
+      }
+      cancelScheduledResourceSave(item)
+      try {
+        await saveResourcesDelta(item)
+      } catch (error) {
+        console.warn('[GenericResourceView] 保存网站截图结果失败:', error)
+      }
+    }
+
+    /**
+     * 给一个网站截图并检测能否打开（右键菜单、详情面板、编辑框里点截图都走这里）。
+     */
+    const captureWebsiteSingle = async (item: any, options: { silentStart?: boolean, urlOverride?: string } = {}) => {
+      if (!isElectronEnvironment.value || !(window as any).electronAPI?.captureWebsite) {
+        notify.toast('error', '截图失败', '当前环境不支持网页截图')
+        return { ok: false, reason: 'unsupported' } as WebsiteCaptureResult
+      }
+      const name = websiteNameOf(item)
+      const url = String(options.urlOverride ?? websiteUrlOf(item)).trim()
+      const id = websiteIdOf(item)
+      if (!options.silentStart) notify.toast('info', '正在截图', `正在打开「${name}」...`)
+      const result = await captureWebsiteCover(url, id, saveManager.dataDirectory)
+      await applyWebsiteCaptureResult(item, result)
+      if (result.ok) {
+        notify.toast('success', '截图完成', `已更新「${name}」的封面`)
+      } else {
+        notify.toast('error', '网页打不开', `「${name}」${describeWebsiteCaptureError(result)}，已标记为打不开`)
+      }
+      return result
+    }
+
+    /**
+     * 编辑网站时点「从网页截图」：按编辑框里当前的网址截，截到的封面直接填进编辑框预览。
+     * 检测结果和封面也会立刻存回这条记录（取消编辑也不会白截）。
+     */
+    const captureWebsiteForEditForm = async (formData: any) => {
+      if (websiteSingleCapturing.value || !formData) return
+      const id = String(formData.id || '')
+      const item = items.value.find((i: any) => resourceIdOf(i) === id)
+      if (!item) {
+        notify.toast('error', '截图失败', '找不到这条网站记录')
+        return
+      }
+      websiteSingleCapturing.value = true
+      try {
+        const typedUrl = String(formData.resourcePath || '').trim()
+        const result = await captureWebsiteSingle(item, { silentStart: true, urlOverride: typedUrl })
+        if (result.ok && result.coverPath) {
+          formData.coverPath = result.coverPath
+        }
+      } finally {
+        websiteSingleCapturing.value = false
+      }
+    }
+
+    const cancelWebsiteCapture = () => {
+      websiteCaptureCancelled = true
+    }
+
+    /**
+     * 批量截图：把当前页所有网站逐个打开截首屏。
+     * 能打开的换上新封面，打不开的标记为「打不开」（不动原封面）。可随时停止。
+     */
+    const startWebsiteCaptureBatch = async () => {
+      if (websiteCaptureRunning.value) return
+      if (!isElectronEnvironment.value || !(window as any).electronAPI?.captureWebsite) {
+        notify.toast('error', '截图失败', '当前环境不支持网页截图')
+        return
+      }
+      const targets = items.value.filter(isWebsiteItem)
+      if (targets.length === 0) {
+        notify.toast('warning', '没有网站', '当前页面没有可以截图的网站')
+        return
+      }
+      websiteCaptureRunning.value = true
+      websiteCaptureCancelled = false
+      websiteCaptureProgress.value = { current: 0, total: targets.length, currentName: '' }
+      websiteCaptureStats.value = { ok: 0, failed: 0 }
+      let nextIndex = 0
+      let finished = 0
+      const worker = async () => {
+        while (!websiteCaptureCancelled) {
+          const index = nextIndex++
+          if (index >= targets.length) return
+          const item = targets[index]
+          websiteCaptureProgress.value.currentName = websiteNameOf(item)
+          let result: WebsiteCaptureResult
+          try {
+            result = await captureWebsiteCover(websiteUrlOf(item), websiteIdOf(item), saveManager.dataDirectory)
+          } catch (error: any) {
+            result = { ok: false, reason: 'exception', errorDesc: error?.message || '截图时出错' }
+          }
+          await applyWebsiteCaptureResult(item, result)
+          if (result.ok) websiteCaptureStats.value.ok += 1
+          else websiteCaptureStats.value.failed += 1
+          finished += 1
+          websiteCaptureProgress.value.current = finished
+        }
+      }
+      try {
+        const workerCount = Math.min(WEBSITE_CAPTURE_CONCURRENCY, targets.length)
+        await Promise.all(Array.from({ length: workerCount }, () => worker()))
+      } finally {
+        const { ok, failed } = websiteCaptureStats.value
+        const stopped = websiteCaptureCancelled && finished < targets.length
+        websiteCaptureRunning.value = false
+        websiteCaptureProgress.value = { current: 0, total: 0, currentName: '' }
+        if (stopped) {
+          notify.toast('info', '已停止截图', `已处理 ${finished}/${targets.length} 个：能打开 ${ok} 个，打不开 ${failed} 个`)
+        } else {
+          notify.toast(
+            failed > 0 ? 'warning' : 'success',
+            '截图完成',
+            `能打开 ${ok} 个，打不开 ${failed} 个${failed > 0 ? '（打不开的已标记）' : ''}`
+          )
+        }
+      }
     }
 
     // 游戏截图功能（仅 Game 类型且 Electron 环境）
@@ -3242,7 +3435,7 @@ export default defineComponent({
           const resourceId = BaseResources.extractPrimitiveValue(newItem.id?.value || newItem.id)
           if (resourceId) {
             console.log('[GenericResourceView] 准备处理封面...')
-            const processedItem = await coverManager.processCoverForResource(newItem, pageTypeOfResource(newItem), resourceId)
+            const processedItem = await coverManager.processCoverForResource(newItem, pageTypeOfResource(newItem), resourceId, pageCoverFieldKeys())
             if (processedItem) {
               Object.assign(newItem, processedItem)
               console.log('[GenericResourceView] 封面处理完成')
@@ -3273,7 +3466,7 @@ export default defineComponent({
         onUpdate: async (id: string, updates: any) => {
           const item = items.value.find((i: any) => (i.id?.value || i.id) === id)
           if (item) {
-            const previousCover = coverManager.extractCoverFromResource(item)
+            const previousCover = coverManager.extractCoverFromResource(item, pageCoverFieldKeys())
             // 更新 ResourceField 的值（而不是直接覆盖对象）
             Object.keys(updates).forEach(key => {
               // 类上有的字段改 value。这一页新加的字段留在记录上，不因为当前类不认识就丢掉。
@@ -3281,14 +3474,14 @@ export default defineComponent({
             })
             
             // 处理封面：如果封面字段被更新了，保存到 cover 文件夹
-            const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
+            const hasCoverUpdate = [...['coverPath', 'cover', 'thumbnail', 'thumbnailPath'], ...pageCoverFieldKeys()].some(
               field => updates[field] !== undefined
             )
             if (hasCoverUpdate) {
               console.log('[GenericResourceView] 封面已更新，准备处理封面...')
               const resourceId = BaseResources.extractPrimitiveValue(item.id?.value || item.id)
               if (resourceId) {
-                const processedItem = await coverManager.processCoverForResource(item, pageTypeOfResource(item), resourceId)
+                const processedItem = await coverManager.processCoverForResource(item, pageTypeOfResource(item), resourceId, pageCoverFieldKeys())
                 if (processedItem) {
                   Object.assign(item, processedItem)
                   console.log('[GenericResourceView] 封面处理完成')
@@ -3318,7 +3511,7 @@ export default defineComponent({
             cancelScheduledResourceSave(item)
             await saveResourcesDelta(item)
             if (hasCoverUpdate && previousCover && pageTypeOfResource(item) === 'Video') {
-              const nextCover = coverManager.extractCoverFromResource(item)
+              const nextCover = coverManager.extractCoverFromResource(item, pageCoverFieldKeys())
               await deleteReplacedCover(previousCover.value, nextCover?.value || '')
             }
             // 星级、完成状态写在资源上，侧栏数量要按保存后的数据立刻重算。
@@ -3398,6 +3591,13 @@ export default defineComponent({
       return pageFieldKeys.value
     })
 
+    /** 编辑网站时在编辑框里显示「从网页截图」按钮（合集不显示） */
+    const canCaptureWebsiteInEdit = computed(() => {
+      if (!isWebsitePage.value) return false
+      const form: any = resourcePage.editForm?.value
+      return !!form && !isCollectionRecord(form)
+    })
+
     /**
      * 工具栏在「添加」后面放「创建合集」。
      * 进入合集后改成返回和加入已有资源，不再创建下一层。
@@ -3405,27 +3605,36 @@ export default defineComponent({
     const collectionToolbar = computed(() => {
       const base = resourcePage.toolbarConfig || { items: [] }
       const itemsInBar = Array.isArray(base.items) ? [...base.items] : []
+      // 网站页额外放一个「批量截图」，排在导入类按钮后面、搜索框前面
+      const withWebsiteCapture = (list: any[]) => {
+        if (!isWebsitePage.value) return list
+        if (list.some((item: any) => item?.action === 'showWebsiteCaptureBatch')) return list
+        const next = [...list]
+        const lastButtonIndex = next.reduce((last, item, index) => (item?.type === 'button' ? index : last), -1)
+        next.splice(lastButtonIndex + 1, 0, { type: 'button', label: '批量截图', action: 'showWebsiteCaptureBatch', icon: '📸' })
+        return next
+      }
       if (currentCollectionId.value) {
         const withoutCreate = itemsInBar.filter((item: any) => item?.action !== 'showCreateCollectionDialog')
         return {
           ...base,
-          items: [
+          items: withWebsiteCapture([
             { type: 'button', label: '返回上一级', action: 'leaveCollection', buttonType: 'secondary' },
             { type: 'button', label: '加入已有资源', action: 'showMemberPicker', icon: '➕', buttonType: 'primary' },
             ...withoutCreate
-          ]
+          ])
         }
       }
       const already = itemsInBar.some((item: any) => item?.action === 'showCreateCollectionDialog')
-      if (already) return base
+      if (already) return { ...base, items: withWebsiteCapture(itemsInBar) }
       const addIndex = itemsInBar.findIndex((item: any) => item?.type === 'button')
       const createButton = { type: 'button', label: '创建合集', action: 'showCreateCollectionDialog', icon: '📁', buttonType: 'primary' }
       if (addIndex < 0) {
-        return { ...base, items: [createButton, ...itemsInBar] }
+        return { ...base, items: withWebsiteCapture([createButton, ...itemsInBar]) }
       }
       const next = [...itemsInBar]
       next.splice(addIndex + 1, 0, createButton)
-      return { ...base, items: next }
+      return { ...base, items: withWebsiteCapture(next) }
     })
 
     /**
@@ -4064,6 +4273,13 @@ export default defineComponent({
           // （番剧→openFolder、漫画/单图→openAlbum、视频/音频→playVideo/playAudio、网站→openWebsite、小说→openNovelReader）
           handleResourceAction(item)
           break
+        case 'capture-website':
+          // 打开网页截首屏并检测能不能打开
+          if (!websiteSingleCapturing.value) {
+            websiteSingleCapturing.value = true
+            void captureWebsiteSingle(item).finally(() => { websiteSingleCapturing.value = false })
+          }
+          break
         case 'terminate':
           showTerminateConfirmDialog.value = true
           resourceToTerminate.value = item
@@ -4217,6 +4433,7 @@ export default defineComponent({
     contextMenuHandlers['screenshot-folder'] = (item: any) => handleDetailActionImpl('screenshot-folder', item)
     contextMenuHandlers.terminate = (item: any) => handleDetailActionImpl('terminate', item)
     contextMenuHandlers.edit = (item: any) => handleDetailActionImpl('edit', item)
+    contextMenuHandlers['capture-website'] = (item: any) => handleDetailActionImpl('capture-website', item)
     contextMenuHandlers.remove = (item: any) => handleDetailActionImpl('remove', item)
 
     contextMenuHandlers.batchAddTag = () => handleBatchAddTag()
@@ -5071,11 +5288,11 @@ export default defineComponent({
       const changed: any[] = []
       for (const item of items.value) {
         const resourceId = BaseResources.extractPrimitiveValue(item.id?.value || item.id)
-        const coverInfo = coverManager.extractCoverFromResource(item)
+        const coverInfo = coverManager.extractCoverFromResource(item, pageCoverFieldKeys())
         if (!resourceId || !coverInfo || !coverManager.shouldProcessCover(coverInfo.value)) continue
         try {
-          const processed = await coverManager.processCoverForResource(item, pageTypeOfResource(item), String(resourceId))
-          const nextCover = coverManager.extractCoverFromResource(processed)
+          const processed = await coverManager.processCoverForResource(item, pageTypeOfResource(item), String(resourceId), pageCoverFieldKeys())
+          const nextCover = coverManager.extractCoverFromResource(processed, pageCoverFieldKeys())
           if (nextCover && nextCover.value !== coverInfo.value) {
             Object.assign(item, processed)
             changed.push(item)
@@ -5124,7 +5341,7 @@ export default defineComponent({
             item.thumbnail = thumb
           }
           // 截出来的帧先留在内存里，这里直接写入存档，只留这一张
-          const processed = await coverManager.processCoverForResource(item, pageTypeOfResource(item), String(resourceId))
+          const processed = await coverManager.processCoverForResource(item, pageTypeOfResource(item), String(resourceId), pageCoverFieldKeys())
           if (processed) Object.assign(item, processed)
           changed.push(item)
         } catch (error) {
@@ -6105,6 +6322,8 @@ export default defineComponent({
         showBatchImportDialog.value = true
       } else if (item.action === 'showBookmarkImportDialog') {
         showBookmarkImportDialog.value = true
+      } else if (item.action === 'showWebsiteCaptureBatch') {
+        void startWebsiteCaptureBatch()
       }
     }
 
@@ -6659,6 +6878,17 @@ export default defineComponent({
       confirmTerminateGame,
       // 详情面板操作处理（与右键菜单共用 handleDetailActionImpl）
       handleDetailAction: handleDetailActionImpl,
+      // 网站截图（批量 + 编辑框里单站截图）
+      isWebsitePage,
+      canCaptureWebsiteInEdit,
+      websiteCaptureRunning,
+      websiteSingleCapturing,
+      websiteCaptureProgress,
+      websiteCaptureStats,
+      websiteCapturePercent,
+      cancelWebsiteCapture,
+      captureWebsiteForEditForm,
+      startWebsiteCaptureBatch,
       ...resourcePage, // 展开所有方法和属性，使模板可以直接访问
       // 批量操作相关（必须在 ...resourcePage 之后，以覆盖 resourcePage 中的 contextMenuItems）
       handleBatchAddTag,
@@ -7303,6 +7533,115 @@ export default defineComponent({
   &:hover:not(:disabled) {
     background: var(--accent-hover);
   }
+}
+
+/* ===== 网站批量截图进度面板 ===== */
+.website-capture-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 3000;
+  width: 300px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.website-capture-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.website-capture-panel__title {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.website-capture-panel__stop {
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.website-capture-panel__stop:hover {
+  background: var(--bg-secondary);
+}
+
+.website-capture-panel__name {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.website-capture-panel__bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.website-capture-panel__fill {
+  height: 100%;
+  background: var(--accent-color);
+  border-radius: 3px;
+  transition: width 0.25s ease;
+}
+
+.website-capture-panel__stats {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+/* ===== 编辑网站对话框里的「从网页截图」 ===== */
+.website-capture-edit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  border: 1px dashed var(--border-color);
+}
+
+.btn-website-capture {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: background var(--transition-base);
+}
+
+.btn-website-capture:hover:not(:disabled) {
+  background: var(--bg-secondary);
+}
+
+.btn-website-capture:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.website-capture-edit__hint {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
 
 /* 响应式设计 */

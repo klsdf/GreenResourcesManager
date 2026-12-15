@@ -190,6 +190,18 @@ export class FormField_SelectVideoThumbnail extends FormField_SelectCover {
 }
 
 /**
+ * 通用封面选择字段。
+ * 页面自己加的封面字段用它：只有「选择自定义封面」和「清除封面」，
+ * 不带游戏截图、程序图标、漫画文件夹这些专属来源。
+ */
+export class FormField_ImageCover extends FormField_SelectCover {
+
+	constructor(fieldName: string, required?: boolean) {
+		super(fieldName, required)
+	}
+}
+
+/**
  * 单选按钮字段
  */
 export class FormField_Radio extends FormField {

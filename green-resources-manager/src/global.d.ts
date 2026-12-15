@@ -406,6 +406,9 @@ declare global {
       scraperDbReadExternal: (dbPath: string) => Promise<{ ok: boolean; data?: Array<{ _id: number; sourceTable: string; updateTime: string; author: string | null; jsonData: string }>; message?: string }>
       scraperDbMerge: (overwrites: Array<{ localId: number; sourceTable: string; jsonData: string; updateTime: string; author: string | null }>, adds: Array<{ sourceTable: string; jsonData: string; updateTime: string; author: string | null }>) => Promise<{ ok: boolean; overwritten?: number; added?: number; message?: string }>
       
+      /** 网站截图：隐藏窗口打开网页截首屏，返回封面相对路径或失败原因 */
+      captureWebsite: (payload: { url: string, resourceId?: string, saveDataDir?: string, timeoutMs?: number }) => Promise<any>
+
       // 其他方法
       [key: string]: any
     }

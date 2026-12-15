@@ -30,12 +30,16 @@
       <div v-if="badgeText && scale >= 30" class="media-badge">
         {{ badgeText }}
       </div>
-      <!-- 左上角标识容器（VR、文件丢失、压缩包） -->
-      <div v-if="showVrMark || showFileError || showArchiveIcon" class="top-left-indicators">
+      <!-- 左上角标识容器（VR、文件丢失、压缩包、网站打不开） -->
+      <div v-if="showVrMark || showFileError || showArchiveIcon || showWebsiteBroken" class="top-left-indicators">
         <!-- VR 游戏。和压缩包标志同一排，只在标了「是」时出现。 -->
         <div v-if="showVrMark" class="vr-indicator" :title="$lt('VR 游戏')">VR</div>
         <!-- 文件不存在错误图标 -->
         <div v-if="showFileError" class="file-error-icon" :title="$lt('本地文件不存在')">
+          ⚠️
+        </div>
+        <!-- 网站打不开：最近一次截图检测没打开 -->
+        <div v-if="showWebsiteBroken" class="website-broken-icon" :title="websiteBrokenTitle">
           ⚠️
         </div>
         <!-- 压缩包标识 -->
@@ -332,7 +336,7 @@ export default {
     type: {
       type: String,
       required: true,
-      validator: value => ['game', 'image', 'singleimage', 'novel', 'video', 'audio', 'folder', 'anime', 'collection'].includes(value)
+      validator: value => ['game', 'image', 'singleimage', 'novel', 'video', 'audio', 'folder', 'anime', 'collection', 'website'].includes(value)
     },
     isRunning: {
       type: Boolean,
@@ -686,6 +690,23 @@ export default {
       const fileExistsValue = itemFileExists !== undefined ? itemFileExists : this.fileExists
       const shouldShow = ['game', 'audio', 'image', 'singleimage', 'novel', 'video', 'folder', 'anime'].includes(this.type) && fileExistsValue === false
       return shouldShow
+    },
+    /** 网站最近一次截图检测打不开时，在卡片左上角标出来 */
+    showWebsiteBroken() {
+      if (this.type !== 'website') return false
+      return getFieldValue(this.item?.websiteStatus) === 'broken'
+    },
+    websiteBrokenTitle() {
+      const raw = getFieldValue(this.item?.websiteCheckedAt)
+      let dateText = ''
+      if (raw) {
+        const date = new Date(raw)
+        if (!isNaN(date.getTime())) {
+          const pad = (n) => String(n).padStart(2, '0')
+          dateText = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+        }
+      }
+      return dateText ? `网页打不开（${dateText} 检测）` : '网页打不开'
     },
     isArchive() {
       if (this.type === 'game') {
@@ -1981,7 +2002,8 @@ $running-color-dark: #10b981;
 }
 
 /* 文件错误图标样式 */
-.file-error-icon {
+.file-error-icon,
+.website-broken-icon {
   background: $error-color;
   color: white;
   border-radius: 50%;

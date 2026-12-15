@@ -6,6 +6,17 @@
   "settingsKey": "novel",
   "defaultPageSize": 8,
   "resourceTypes": ["Novel"],
+  "pageFields": ["name", "description", "author", "genre", "tags", "resourcePath", "coverPath", "publishYear"],
+  "pageFieldDefs": [
+    { "key": "name", "label": "小说名称", "editor": "text" },
+    { "key": "description", "label": "小说简介", "editor": "textarea" },
+    { "key": "author", "label": "作者", "editor": "text" },
+    { "key": "genre", "label": "类型", "editor": "text" },
+    { "key": "tags", "label": "小说标签", "editor": "tags" },
+    { "key": "resourcePath", "label": "小说文件", "editor": "file" },
+    { "key": "coverPath", "label": "小说封面", "editor": "cover" },
+    { "key": "publishYear", "label": "出版年份", "editor": "text" }
+  ],
   "displayLayoutConfig": {
     "minWidth": 150,
     "maxWidth": 400

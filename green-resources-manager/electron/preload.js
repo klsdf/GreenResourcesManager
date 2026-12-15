@@ -306,6 +306,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveCoverToFolder: (sourceImagePath, saveDataDir, resourceType, resourceId) => ipcRenderer.invoke('save-cover-to-folder', sourceImagePath, saveDataDir, resourceType, resourceId),
   saveCoverFromDataUrl: (dataUrl, saveDataDir, resourceType, resourceId) => ipcRenderer.invoke('save-cover-from-dataurl', dataUrl, saveDataDir, resourceType, resourceId),
   getCoverFullPath: (coverPath, saveDataDir) => ipcRenderer.invoke('get-cover-full-path', coverPath, saveDataDir),
+  // 网站截图：隐藏窗口打开网页截首屏，能截到时直接存进 Website/Covers 并返回相对路径
+  captureWebsite: (payload) => ipcRenderer.invoke('website-capture', payload),
   
   // 桌宠功能
   showPetWindow: () => ipcRenderer.invoke('show-pet-window'),

@@ -60,6 +60,7 @@ function registerWebsitesRoutes(router) {
         name: req.body.name,
         description: req.body.description || '',
         resourcePath: req.body.resourcePath || '',
+        coverPath: req.body.coverPath || '',
         tags: req.body.tags || [],
         visitedSessions: req.body.visitedSessions || [],
         addedDate: new Date().toISOString(),

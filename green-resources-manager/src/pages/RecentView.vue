@@ -230,7 +230,7 @@ export default {
         name: website.name,
         category: website.tags && website.tags.length > 0 ? website.tags[0] : '网站',
         description: website.description,
-        thumbnail: website.favicon || website.icon,
+        thumbnail: website.coverPath || website.favicon || website.icon,
         lastAccessed: website.lastVisited,
         badge: website.isBookmark ? '已收藏' : undefined,
         metadata: {

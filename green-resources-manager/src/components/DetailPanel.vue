@@ -148,6 +148,7 @@
 import coverManager from '../utils/CoverManager.ts'
 import notify from '../utils/NotificationService.ts'
 import { playCompletionCelebration } from '../utils/completionCelebration.ts'
+import { websiteStatusText } from '../utils/websiteCapture.ts'
 import { isArchiveName } from '../../electron/utils/archive-volumes.js'
 
 export default {
@@ -959,6 +960,10 @@ export default {
         return '未知'
       }
     },
+    /** 网站状态：能打开 / 打不开 / 未检测 */
+    formatWebsiteStatus(status) {
+      return websiteStatusText(status)
+    },
     formatPlayTime(seconds) {
       if (!seconds || seconds === 0) return '0 分钟'
       const hours = Math.floor(seconds / 3600)
@@ -1041,7 +1046,8 @@ export default {
         formatPlayTime: this.formatPlayTime,
         formatLastPlayed: this.formatLastPlayed,
         formatFirstPlayed: this.formatFirstPlayed,
-        formatDate: this.formatDate
+        formatDate: this.formatDate,
+        formatWebsiteStatus: this.formatWebsiteStatus
       }
       
       const formatter = formatters[formatterName]

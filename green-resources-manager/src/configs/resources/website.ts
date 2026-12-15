@@ -2,6 +2,7 @@ import {
 	FormField_Text, 
 	FormField_Textarea, 
 	FormField_Tags, 
+	FormField_ImageCover,
 	FormField as FormFieldType,
 	FormField
 } from './base/FormField.ts'
@@ -38,6 +39,27 @@ export class Website extends BaseResources {
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('网站URL', true)
+	})
+	
+	/** 网站封面。可以自己选一张本地图片，保存时会复制进 Website/Covers。 */
+	coverPath: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_ImageCover('网站封面', false)
+	})
+	
+	/**
+	 * 最近一次「截图并检测」的结果：'' 未检测，'ok' 能打开，'broken' 打不开。
+	 * 不放进编辑对话框，由截图功能自己维护。
+	 */
+	websiteStatus: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		defaultValue: ''
+	})
+	
+	/** 最近一次检测网站能否打开的时间（ISO 字符串），没检测过为空 */
+	websiteCheckedAt: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		defaultValue: ''
 	})
 	
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
@@ -77,6 +99,9 @@ export class Website extends BaseResources {
 			name: this.name.value || '',
 			description: this.description.value || '',
 			resourcePath: this.resourcePath.value || '',
+			coverPath: this.coverPath.value || '',
+			websiteStatus: this.websiteStatus.value || '',
+			websiteCheckedAt: this.websiteCheckedAt.value || '',
 			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',
@@ -98,6 +123,7 @@ export class Website extends BaseResources {
 	static contextMenuItems = [
 		{ key: 'detail', icon: '👁️', label: '查看详情' },
 		{ key: 'visit', icon: '🔗', label: '访问网站' },
+		{ key: 'capture-website', icon: '📸', label: '截图并检测' },
 		{ key: 'refresh-favicon', icon: '🔄', label: '刷新图标' },
 		{ key: 'edit', icon: '✏️', label: '编辑信息' },
 		{ key: 'delete', icon: '🗑️', label: '删除网站' }
@@ -186,6 +212,18 @@ export class Website extends BaseResources {
 				label: '添加时间',
 				formatter: 'formatDate',
 				defaultValue: '未知'
+			},
+			{
+				field: 'websiteStatus',
+				label: '网页状态',
+				formatter: 'formatWebsiteStatus',
+				defaultValue: '未检测'
+			},
+			{
+				field: 'websiteCheckedAt',
+				label: '最近检测',
+				formatter: 'formatDate',
+				defaultValue: '从未检测'
 			}
 		],
 		actions: [
@@ -194,6 +232,12 @@ export class Website extends BaseResources {
 				icon: '🔗',
 				label: '访问网站',
 				class: 'btn-play'
+			},
+			{
+				key: 'capture-website',
+				icon: '📸',
+				label: '截图并检测',
+				class: 'btn-edit'
 			},
 			{
 				key: 'edit',

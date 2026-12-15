@@ -481,6 +481,15 @@ export function resolvePageEditType(key: string, resourceInstance: any, def?: Pa
   const ownEdit = own instanceof ResourceField ? own.editType : null
   // 页面把普通字段改成文本或标签时，以页面为准。类上原来的框不再挡住这次修改。
   if (def && isSimpleEditor(def.editor)) {
+    // 封面键仍然沿用原来的封面框：游戏封面带截图按钮，漫画封面带文件夹选图，视频缩略图带截帧。
+    // 页面新建的封面字段（类上没有这个键）才用通用封面框。
+    if (def.editor === 'cover') {
+      const borrowed = borrowEditType(key)
+      const coverEdit = [ownEdit, borrowed].find(edit => edit && editorKindOf(edit) === 'cover') || null
+      const edit = coverEdit || createFormField(def)
+      if (def.label) edit.fieldName = def.label
+      return edit
+    }
     const edit = createFormField(def)
     if (ownEdit?.required) edit.required = true
     return edit

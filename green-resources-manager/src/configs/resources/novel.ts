@@ -4,7 +4,7 @@ import {
 	FormField_Tags, 
 	FormField_Number,
 	FormField_SelectFile, 
-	FormField_SelectGameCover,
+	FormField_ImageCover,
 	FormField as FormFieldType,
 	FormField
 } from './base/FormField.ts'
@@ -61,7 +61,7 @@ export class Novel extends BaseResources {
 	
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
-		editType: new FormField_SelectGameCover('封面图片', false)
+		editType: new FormField_ImageCover('封面图片', false)
 	})
 	
 	publishYear: ResourceField<string> = new ResourceField<string>({
