@@ -29,6 +29,7 @@
 <script>
 import ComicViewer from '../components/ComicViewer.vue'
 import { loadReadingPosition, queueReadingPosition, flushReadingPosition, clampReadingPage, readingPercent } from '../utils/readingProgress.ts'
+import { toArchiveUrl } from '../utils/fileUrl.ts'
 
 /**
  * 漫画阅读器独立标签页
@@ -127,8 +128,7 @@ export default {
         try {
           const resp = await window.electronAPI.listImageFilesInArchive(trimmed)
           if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-            const base = `archive:///${trimmed.replace(/\\/g, '/')}`
-            this.pages = resp.files.map((entry) => `${base}#${encodeURIComponent(entry)}`)
+            this.pages = resp.files.map((entry) => toArchiveUrl(trimmed, entry))
           } else {
             this.pages = []
             if (!resp.success) console.error('[ComicViewerPage] CBZ 加载失败:', resp.error)

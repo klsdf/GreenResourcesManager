@@ -533,6 +533,7 @@ import coverManager from '../utils/CoverManager.ts'
 import { fingerprintFileSize, fingerprintKindForResource, fingerprintPageCount, isSameFingerprintIdentity, readFingerprint, writeFingerprint } from '../utils/resourceFingerprint.ts'
 import { BASIC_RESOURCE_KINDS, cardTypeForResource, classForKind, collectFieldCatalog, defaultAcceptedKindIds, extensionsForSearch, findBasicKind, folderImportOptions, getResourceClassBySavedType, matchAcceptedKind, matchLooseFile, matchLooseFolder, savedTypeOfClass } from '../configs/resources/resourceKindCatalog'
 import { normalizeResourcePath, sharedParentDirectory, videoFilesInFolder } from '../utils/videoPresentation'
+import { toArchiveUrl } from '../utils/fileUrl'
 import { normalizeReadingPath } from '../utils/readingProgress'
 import { Collection } from '@resources/collection.ts'
 import CollectionSidePanel from './CollectionSidePanel.vue'
@@ -1260,8 +1261,7 @@ export default defineComponent({
                       return fileName.includes('cover') || fileName.includes('front') || fileName.includes('thumb')
                     })
                     const targetImage = coverImage || resp.files[0]
-                    const base = `archive:///${filePath.replace(/\\/g, '/')}`
-                    const coverPath = `${base}#${encodeURIComponent(targetImage)}`
+                    const coverPath = toArchiveUrl(filePath, targetImage)
                     resourceData.coverPath = coverPath
                     console.log('[GenericResourceView] 压缩包封面设置为:', coverPath)
                     console.log('[GenericResourceView] 使用的图片:', coverImage ? 'cover图片' : '第一张图片')
@@ -2168,8 +2168,7 @@ export default defineComponent({
             try {
               const resp = await window.electronAPI.listImageFilesInArchive(resourcePath)
               if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-                const base = `archive:///${resourcePath.replace(/\\/g, '/')}`
-                pages.value = resp.files.map((entry: string) => `${base}#${encodeURIComponent(entry)}`)
+                pages.value = resp.files.map((entry: string) => toArchiveUrl(resourcePath, entry))
               } else {
                 pages.value = resp.success ? [] : []
                 if (!resp.success) console.error('[GenericResourceView] CBZ 加载失败:', resp.error)
@@ -5956,8 +5955,7 @@ export default defineComponent({
                     if (/\.(cbz|zip)$/i.test(resourcePath) && window.electronAPI.listImageFilesInArchive) {
                       const resp = await window.electronAPI.listImageFilesInArchive(resourcePath)
                       if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-                        const base = `archive:///${resourcePath.replace(/\\/g, '/')}`
-                        files = resp.files.map((entry: string) => `${base}#${encodeURIComponent(entry)}`)
+                        files = resp.files.map((entry: string) => toArchiveUrl(resourcePath, entry))
                       }
                     } else if (window.electronAPI.listImageFiles) {
                       const resp = await window.electronAPI.listImageFiles(resourcePath)

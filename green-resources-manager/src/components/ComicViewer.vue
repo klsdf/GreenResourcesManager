@@ -170,6 +170,8 @@
 </template>
 
 <script>
+import { toFileUrl } from '../utils/fileUrl'
+
 export default {
   name: 'ComicViewer',
   props: {
@@ -601,8 +603,8 @@ export default {
       }
       
       // 对于阅读器，强制使用原图，忽略缩略图缓存
-      const normalizedPath = String(imagePath).replace(/\\/g, '/')
-      const fileUrl = `file:///${normalizedPath}`
+      // 路径要按段编码：文件夹名里带 # 时，直接拼 file:/// 会把 # 后面当成片段切掉，图片静默加载失败
+      const fileUrl = toFileUrl(imagePath)
       
       // 为阅读器创建专用的原图缓存键
       const fullImageKey = `full_${imagePath}`
@@ -674,7 +676,7 @@ export default {
     async preloadImage(imagePath) {
       try {
         const isArchive = typeof imagePath === 'string' && imagePath.startsWith('archive://')
-        const srcUrl = isArchive ? imagePath : `file:///${String(imagePath).replace(/\\/g, '/')}`
+        const srcUrl = isArchive ? imagePath : toFileUrl(imagePath)
         if (!isArchive) {
           this.addToCache(imagePath, srcUrl, 0)
         }
@@ -962,8 +964,7 @@ export default {
         return imagePath
       }
       
-      const normalizedPath = String(imagePath).replace(/\\/g, '/')
-      return `file:///${normalizedPath}`
+      return toFileUrl(imagePath)
     },
 
     // 缩略图加载失败
