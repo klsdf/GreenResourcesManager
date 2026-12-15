@@ -10,7 +10,60 @@ export interface PaginationConfig {
 }
 
 export interface PageConfigForPagination {
-  defaultPageSize: number
+  /** 每页条数。页面配置里没写时用默认值。 */
+  defaultPageSize?: number
+  /** 页面 id。同一份代码被多个页面复用时，靠它分开记页码。 */
+  id?: string
+  /** 页面类型，旧配置里也可能只写了这个 */
+  pageType?: string
+}
+
+/** 页码记在 sessionStorage 里，按页面分开存。 */
+const PAGINATION_STATE_PREFIX = 'grm:pagination:'
+
+/**
+ * 这一页记住页码用的键。
+ * 用页面 id 而不是类型，游戏和「游戏 2」这种同类型的两个页面各记各的。
+ * 只传了每页条数的调用（数据库、刮削库）没有页面 id，返回 null 表示不记忆，
+ * 免得这几个页面挤在同一个键上互相串页码。
+ * @param pageConfig 页面配置，或直接给每页条数
+ * @returns sessionStorage 的键；这个调用不参与记忆时为 null
+ */
+export function paginationStateKey(pageConfig: PageConfigForPagination | number): string | null {
+  if (typeof pageConfig === 'number') return null
+  const pageKey = pageConfig?.pageType || pageConfig?.id
+  return pageKey ? `${PAGINATION_STATE_PREFIX}${String(pageKey)}` : null
+}
+
+/**
+ * 读上次停在第几页。
+ * 没有记录、记的内容坏了或者不是正整数时，都从第一页开始。
+ * @param key sessionStorage 的键
+ * @returns 页码范围至少是 1
+ */
+export function readSavedPage(key: string): number {
+  try {
+    const raw = window.sessionStorage.getItem(key)
+    if (!raw) return 1
+    const saved = Number.parseInt(raw, 10)
+    return Number.isFinite(saved) && saved >= 1 ? saved : 1
+  } catch {
+    return 1
+  }
+}
+
+/**
+ * 记下现在停在第几页。
+ * 存不进去（隐私模式、配额满）也不影响这一次浏览。
+ * @param key sessionStorage 的键
+ * @param page 当前页码
+ */
+export function writeSavedPage(key: string, page: number): void {
+  try {
+    window.sessionStorage.setItem(key, String(page))
+  } catch {
+    // 忽略：只是记不住，页面本身照常翻
+  }
 }
 
 /**
@@ -21,13 +74,18 @@ export interface PageConfigForPagination {
  */
 export function usePagination<T>(
   filteredItems: Ref<T[]>,
-  pageConfig: PageConfigForPagination,
+  pageConfig: PageConfigForPagination | number,
   itemType = '项目'
 ) {
-  const defaultPageSize = pageConfig.defaultPageSize || 20
-  
-  // 分页状态
-  const currentPage = ref(1)
+  /** 页面配置里写的每页条数。只传数字的调用就是那个数字。 */
+  const configDefaultPageSize = typeof pageConfig === 'number' ? pageConfig : pageConfig.defaultPageSize
+  const defaultPageSize = configDefaultPageSize || 20
+
+  /** 这一页的页码存在哪个键下。换个路由再回来，还从这里读。 */
+  const stateKey = paginationStateKey(pageConfig)
+
+  // 分页状态：有记录就从记录的那一页开始
+  const currentPage = ref(stateKey ? readSavedPage(stateKey) : 1)
   const pageSize = ref(defaultPageSize)
   const totalPages = ref(0)
 
@@ -91,6 +149,16 @@ export function usePagination<T>(
   }
 
   /**
+   * 换页就记下来。
+   * 从列表点进资源、去首页或别的页面办完事再回来，重新挂载时读回这一页，
+   * 不再永远从第一页开始。程序重开时 sessionStorage 清空，仍从第一页开始。
+   */
+  watch(currentPage, (page) => {
+    if (!stateKey) return
+    writeSavedPage(stateKey, page)
+  })
+
+  /**
    * 从页面配置加载分页配置
    * 注意：现在只从页面配置读取，不再从设置页读取
    * @param pageId - 页面 ID（如 'games', 'images'）
@@ -101,16 +169,16 @@ export function usePagination<T>(
       itemType,
       defaultPageSize,
       currentPageSize: pageSize.value,
-      pageConfigDefaultPageSize: pageConfig.defaultPageSize
+      pageConfigDefaultPageSize: configDefaultPageSize
     })
     
     try {
       // 只使用页面配置中的 defaultPageSize
-      const newPageSize = pageConfig.defaultPageSize || defaultPageSize
+      const newPageSize = configDefaultPageSize || defaultPageSize
       
       console.log(`[loadPaginationSettings] 从页面配置读取的分页大小`, {
         newPageSize,
-        pageConfigDefaultPageSize: pageConfig.defaultPageSize,
+        pageConfigDefaultPageSize: configDefaultPageSize,
         fallbackDefaultPageSize: defaultPageSize
       })
 
